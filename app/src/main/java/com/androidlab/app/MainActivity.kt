@@ -5,6 +5,7 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.LinearGradient
@@ -19,6 +20,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +31,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONObject
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,35 +153,186 @@ private val wallpapers = listOf(
     Wallpaper("Ember", listOf(0xFF9A3412.toInt(), 0xFF1C1917.toInt()))
 )
 
+private data class RemoteWallpaper(
+    val title: String,
+    val imageUrl: String,
+    val pageUrl: String,
+    val license: String,
+    val author: String
+)
+
+private val wallpaperCategories = listOf(
+    "Destacados" to "wallpaper nature landscape",
+    "Anime" to "anime manga character",
+    "Videojuegos" to "video game character",
+    "Películas" to "movie film character",
+    "Series" to "television series character",
+    "Fantasía" to "fantasy dragon castle",
+    "Ciencia ficción" to "science fiction space",
+    "Naturaleza" to "nature mountains ocean",
+    "Coches" to "sports car automobile",
+    "Espacio" to "nebula galaxy planet",
+    "AMOLED" to "dark abstract black background",
+    "Pixel art" to "pixel art landscape"
+)
+
+private suspend fun searchCommonsWallpapers(term: String): List<RemoteWallpaper> = withContext(Dispatchers.IO) {
+    try {
+        val encoded = URLEncoder.encode("filetype:bitmap $term", "UTF-8")
+        val endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrnamespace=6&gsrlimit=30&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=800&format=json"
+        val connection = URL(endpoint).openConnection()
+        connection.setRequestProperty("User-Agent", "AndroidLab/1.1 (wallpaper gallery)")
+        connection.connectTimeout = 12000
+        connection.readTimeout = 15000
+        val body = connection.getInputStream().bufferedReader().use { it.readText() }
+        val root = JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: return@withContext emptyList()
+        val results = mutableListOf<RemoteWallpaper>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val page = root.getJSONObject(keys.next())
+            val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+            val image = info.optString("thumburl", info.optString("url"))
+            if (!image.startsWith("https://")) continue
+            val meta = info.optJSONObject("extmetadata")
+            fun metaValue(key: String): String = meta?.optJSONObject(key)?.optString("value", "")?.replace(Regex("<[^>]*>"), "")?.take(180) ?: ""
+            results.add(RemoteWallpaper(
+                page.optString("title").removePrefix("File:"),
+                image,
+                "https://commons.wikimedia.org/wiki/" + URLEncoder.encode(page.optString("title").replace(' ', '_'), "UTF-8"),
+                metaValue("LicenseShortName").ifBlank { "Licencia no indicada en los metadatos" },
+                metaValue("Artist").ifBlank { "Autor no indicado" }
+            ))
+        }
+        results
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
 @Composable
 private fun WallpapersScreen(accent: Color) {
     val context = LocalContext.current
-    var message by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var selectedCategory by remember { mutableStateOf("Destacados") }
+    var searchText by remember { mutableStateOf("") }
+    var activeSearch by remember { mutableStateOf("wallpaper nature landscape") }
+    var results by remember { mutableStateOf<List<RemoteWallpaper>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<RemoteWallpaper?>(null) }
+    val favourites = remember { mutableStateListOf<RemoteWallpaper>() }
+
+    LaunchedEffect(activeSearch) {
+        loading = true
+        error = ""
+        results = searchCommonsWallpapers(activeSearch)
+        loading = false
+        if (results.isEmpty()) error = "No se encontraron imágenes. Prueba otra búsqueda."
+    }
+
     Column(Modifier.fillMaxSize()) {
-        Header("Wallpapers", "Fondos degradados para tu pantalla")
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            wallpapers.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { wallpaper ->
-                        Column(Modifier.weight(1f)) {
-                            Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(wallpaper.colors.map { Color(it) })).clickable {
-                                try {
-                                    val bitmap = gradientBitmap(wallpaper.colors[0], wallpaper.colors[1])
-                                    WallpaperManager.getInstance(context).setBitmap(bitmap)
-                                    message = "Fondo aplicado: ${wallpaper.name}"
-                                } catch (_: Exception) { message = "No se pudo aplicar el fondo en este dispositivo." }
-                            }, contentAlignment = Alignment.BottomStart) {
-                                Text("APLICAR", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp).clip(CircleShape).background(Color(0x66000000)).padding(horizontal = 11.dp, vertical = 7.dp))
-                            }
-                            Spacer(Modifier.height(7.dp))
-                            Text(wallpaper.name, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, bottom = 14.dp))
+        Header("Wallpapers", "Fondos de muchas categorías para tu Android")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text("Buscar personajes, juegos, paisajes…", fontSize = 12.sp) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = Surface2,
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White
+                )
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = {
+                selectedCategory = "Buscar"
+                activeSearch = searchText.trim().ifBlank { "wallpaper" }
+            }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)) {
+                Icon(Icons.Default.Search, contentDescription = "Buscar")
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            wallpaperCategories.forEach { (name, term) ->
+                FilterChip(
+                    selected = selectedCategory == name,
+                    onClick = { selectedCategory = name; activeSearch = term },
+                    label = { Text(name) }
+                )
+            }
+            FilterChip(selected = selectedCategory == "Favoritos", onClick = { selectedCategory = "Favoritos" }, label = { Text("♥ Favoritos") })
+        }
+        if (loading && selectedCategory != "Favoritos") {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = accent)
+            }
+        } else {
+            val shown = if (selectedCategory == "Favoritos") favourites.toList() else results
+            if (shown.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f).padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(if (selectedCategory == "Favoritos") "Aún no tienes favoritos. Abre un fondo y pulsa el corazón." else error, color = Muted)
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    contentPadding = PaddingValues(bottom = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(shown, key = { it.pageUrl }) { wallpaper ->
+                        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(Surface).clickable { selected = wallpaper }.padding(7.dp)) {
+                            AsyncImage(model = wallpaper.imageUrl, contentDescription = wallpaper.title, modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(13.dp)))
+                            Text(wallpaper.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2, modifier = Modifier.padding(horizontal = 5.dp, vertical = 8.dp))
+                            Text(wallpaper.license, color = Muted, fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 5.dp))
                         }
                     }
                 }
             }
-            if (message.isNotBlank()) Text(message, color = accent, modifier = Modifier.padding(vertical = 8.dp))
-            Text("Estos fondos se generan dentro de la aplicación. Próximamente: galería de imágenes propias.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 18.dp))
         }
+        if (selectedCategory != "Favoritos") {
+            Text("Imágenes de Wikimedia Commons. Revisa la licencia y atribución de cada imagen antes de reutilizarla.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        }
+    }
+
+    selected?.let { wallpaper ->
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            containerColor = Surface,
+            title = { Text(wallpaper.title, color = Color.White, fontSize = 16.sp) },
+            text = {
+                Column {
+                    AsyncImage(model = wallpaper.imageUrl, contentDescription = wallpaper.title, modifier = Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(14.dp)))
+                    Spacer(Modifier.height(8.dp))
+                    Text("Licencia: \${wallpaper.license}", color = Muted, fontSize = 11.sp)
+                    Text("Autor: \${wallpaper.author}", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            val bitmap = withContext(Dispatchers.IO) {
+                                URL(wallpaper.imageUrl).openStream().use { BitmapFactory.decodeStream(it) }
+                            }
+                            if (bitmap != null) WallpaperManager.getInstance(context).setBitmap(bitmap)
+                        } catch (_: Exception) { }
+                        selected = null
+                    }
+                }) { Text("Aplicar fondo", color = accent) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        if (favourites.any { it.pageUrl == wallpaper.pageUrl }) favourites.removeAll { it.pageUrl == wallpaper.pageUrl }
+                        else favourites.add(wallpaper)
+                    }) { Text(if (favourites.any { it.pageUrl == wallpaper.pageUrl }) "♥ Guardado" else "♡ Favorito", color = accent) }
+                    TextButton(onClick = { selected = null }) { Text("Cerrar", color = Muted) }
+                }
+            }
+        )
     }
 }
 
