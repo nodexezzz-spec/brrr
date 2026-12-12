@@ -5,6 +5,8 @@ on:
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
+    paths-ignore:
+      - 'AndroidLab-debug.apk'
 
 permissions:
   contents: write
@@ -43,6 +45,18 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Commit APK to repository
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk AndroidLab-debug.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add AndroidLab-debug.apk
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish AndroidLab APK"
+            git push
+          fi
 
       - name: Publish APK to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
