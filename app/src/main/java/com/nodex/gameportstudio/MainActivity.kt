@@ -1,6 +1,7 @@
 package com.nodex.gameportstudio
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.AssetManager
 import android.graphics.Color
@@ -55,6 +56,23 @@ class MainActivity : Activity() {
         page.addView(space(14))
         page.addView(Button(this).apply { text="VER COMPILACIONES"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/nodexezzz-spec/brrr/actions"))) } },matchWrap())
         setContentView(scroll)
+        val previousCrash = File(filesDir, "last-crash.txt")
+        if (previousCrash.isFile) {
+            val report = try { previousCrash.readText() } catch (_: Exception) { "No se pudo leer el informe." }
+            AlertDialog.Builder(this)
+                .setTitle("Se detectó un cierre anterior")
+                .setMessage(report.take(12000))
+                .setPositiveButton("Compartir informe") { _, _ ->
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "GamePort Studio crash report")
+                        putExtra(Intent.EXTRA_TEXT, report)
+                    }
+                    startActivity(Intent.createChooser(share, "Enviar informe de error"))
+                }
+                .setNegativeButton("Cerrar", null)
+                .show()
+        }
         // Load native code only after the UI exists. A missing/incompatible .so
         // must be shown as an actionable diagnostic, not crash the launcher.
         try {
