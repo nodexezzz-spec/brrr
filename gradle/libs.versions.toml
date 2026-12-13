@@ -1,0 +1,17 @@
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+sdl = "2.30.11"
+gbRecompiled = "9150f87d82fa98abcb6ea22329170463f9702eb8"
+tinycc = "09a037a7d1f8de9fc1aba3baeb37a017132ba1f3"
+cmake = "3.22.1"
+ndk = "27.2.12479018"
+apksig = "8.7.3"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+
+[libraries]
+apksig = { module = "com.android.tools.build:apksig", version.ref = "apksig" }
