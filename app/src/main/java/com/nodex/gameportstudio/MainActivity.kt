@@ -26,7 +26,7 @@ class MainActivity : Activity() {
         page.addView(label("GAMEPORT STUDIO", 27f, Color.WHITE, true))
         page.addView(label("Native port builder • GBA / GB / GBC analysis", 14f, Color.rgb(184, 160, 220), false))
         page.addView(space(22))
-        page.addView(label("Importa una ROM para identificar su consola y leer sus datos básicos. Para GBA ya se puede recompilar el código y compilar una biblioteca C++ nativa. El APK jugable necesita además integrar el host Android SDL del motor y una configuración específica para cada juego. Esta app todavía no genera ese APK. GB y GBC aún no tienen backend nativo.", 15f, Color.LTGRAY, false))
+        page.addView(label("Importa una ROM para identificar su consola y leer sus datos básicos. GB y GBC ya tienen un backend de recompilación estática que genera proyectos Android nativos mediante la herramienta de compilación del repositorio. GBA utiliza su backend ARM/Thumb y necesita integración específica por juego. Esta app todavía analiza ROMs; la generación del APK se ejecuta con los scripts del proyecto.", 15f, Color.LTGRAY, false))
         page.addView(space(18))
         page.addView(Button(this).apply { text = "SELECCIONAR ROM"; setOnClickListener { openRomPicker() } }, matchWrap())
         selected = label("Ningún archivo seleccionado", 14f, Color.LTGRAY, false)
@@ -42,9 +42,16 @@ class MainActivity : Activity() {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nodexezzz-spec/brrr/blob/main/docs/PORTING_PIPELINE.md")))
             }
         }, matchWrap())
+        page.addView(space(10))
+        page.addView(Button(this).apply {
+            text = "GENERAR APK NATIVO GB / GBC"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nodexezzz-spec/brrr/blob/main/docs/GB_GBC_ANDROID.md")))
+            }
+        }, matchWrap())
         page.addView(space(20))
         page.addView(label("ESTADO DEL PROYECTO", 17f, Color.WHITE, true))
-        page.addView(label("• GBA: recompilador ARM/Thumb y compilación de biblioteca C++ nativa.\n• GB / GBC: análisis de cabecera disponible; backend nativo pendiente.\n• Host Android compartido disponible en el motor; integración de cada juego pendiente.\n• Una compilación correcta no garantiza compatibilidad completa: cada juego debe probarse.", 14f, Color.LTGRAY, false))
+        page.addView(label("• GB / GBC: backend LR35902 de recompilación estática integrado; genera proyectos Android con un script local.\n• GBA: recompilador ARM/Thumb y primer port nativo específico en desarrollo.\n• La app Android aún no convierte ROMs por sí sola.\n• Compatibilidad experimental: cada juego debe compilarse y probarse por separado.", 14f, Color.LTGRAY, false))
         setContentView(scroll)
     }
 
@@ -92,7 +99,7 @@ private object RomInspector {
         val looksGb = (header[0x104].toInt() and 0xFF) == 0xCE && (header[0x105].toInt() and 0xFF) == 0xED && (header[0x106].toInt() and 0xFF) == 0x66
         return when {
             looksGba -> "Formato detectado: Game Boy Advance\nTítulo: ${gbaTitle.ifBlank { "Desconocido" }}\nCódigo: $gbaCode\n\nCabecera reconocida. Para crear un port nativo hace falta un proyecto de recompilación específico para esta versión del juego."
-            looksGb -> { val flag = header[0x143].toInt() and 0xFF; val platform = if (flag == 0x80 || flag == 0xC0) "Game Boy Color" else "Game Boy"; "Formato detectado: $platform\nTítulo: ${gbTitle.ifBlank { "Desconocido" }}\n\nCabecera reconocida. El backend nativo de GB/GBC todavía no está implementado." }
+            looksGb -> { val flag = header[0x143].toInt() and 0xFF; val platform = if (flag == 0x80 || flag == 0xC0) "Game Boy Color" else "Game Boy"; "Formato detectado: $platform\nTítulo: ${gbTitle.ifBlank { "Desconocido" }}\n\nBackend GB/GBC disponible: usa tools/build-gb-android-port.sh con esta ROM local para generar el proyecto Android. La app solo analiza el archivo; no lo sube a ningún servidor." }
             else -> "No se reconoce una cabecera GB/GBC/GBA estándar. Comprueba que el archivo no esté comprimido ni dañado."
         }
     }
