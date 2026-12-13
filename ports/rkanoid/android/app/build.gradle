@@ -1,8 +1,8 @@
+import java.security.MessageDigest
+
 plugins {
     id "com.android.application"
 }
-
-import java.security.MessageDigest
 
 def gameRoot = rootDir.parentFile
 def romFile = new File(gameRoot, "roms/rkanoid-modern.gba")
