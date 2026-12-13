@@ -99,15 +99,19 @@ class MainActivity : Activity() {
                     val linkedPath = message.substringAfterLast(marker).trim()
                     val linkedLibrary = File(linkedPath)
                     val outputApk = File(cacheDir, "GamePort-${selectedName.substringBeforeLast('.', selectedName)}.apk")
-                    val packageId = ApkPortBuilder.build(this, linkedLibrary, bytes, outputApk)
-                    runOnUiThread {
-                        pendingApkFile = outputApk
-                        result.text = "¡APK DEL PORT GENERADO Y FIRMADO!\nPaquete: $packageId\nTamaño: ${outputApk.length() / 1024} KB\nElige dónde guardarlo."
-                        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/vnd.android.package-archive"
-                            putExtra(Intent.EXTRA_TITLE, "${selectedName.substringBeforeLast('.', selectedName)}-port.apk")
-                        }, REQUEST_SAVE_APK)
+                    try {
+                        val packageId = ApkPortBuilder.build(this, linkedLibrary, bytes, outputApk)
+                        runOnUiThread {
+                            pendingApkFile = outputApk
+                            result.text = "¡APK DEL PORT GENERADO Y FIRMADO!\nPaquete: $packageId\nTamaño: ${outputApk.length() / 1024} KB\nElige dónde guardarlo."
+                            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "application/vnd.android.package-archive"
+                                putExtra(Intent.EXTRA_TITLE, "${selectedName.substringBeforeLast('.', selectedName)}-port.apk")
+                            }, REQUEST_SAVE_APK)
+                        }
+                    } catch (e: Throwable) {
+                        runOnUiThread { result.text = "ERROR creando el APK: ${e.message ?: e.javaClass.simpleName}" }
                     }
                 }
             }
