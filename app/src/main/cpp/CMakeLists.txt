@@ -13,8 +13,9 @@ set(LIBTCC_ENABLE_EXTENSION TRUE CACHE BOOL "" FORCE)
 
 FetchContent_Declare(
     libtcc_source
-    URL https://github.com/Alex2804/libtcc-cmake/archive/09a037a7d1f8de9fc1aba3baeb37a017132ba1f3.zip
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    GIT_REPOSITORY https://github.com/Alex2804/libtcc-cmake.git
+    GIT_TAG 09a037a7d1f8de9fc1aba3baeb37a017132ba1f3
+    GIT_SHALLOW FALSE
 )
 FetchContent_MakeAvailable(libtcc_source)
 
