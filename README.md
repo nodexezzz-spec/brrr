@@ -4,16 +4,16 @@ Android project focused on creating genuine native game ports, not packaging emu
 
 ## Current development status
 
-**Prototype 0.4.0 — GBA native static-library build stage integrated.**
+**Prototype 0.5.0 — first title-specific native Android port pipeline added.**
 
 - Android app imports and inspects GB, GBC and GBA ROM headers.
 - The maintained [GBARecomp](https://github.com/mstan/gbarecomp) engine is pinned at native/gbarecomp.
-- The older GBARecompX experiment remains pinned separately for reference and CI tests.
+- The shared Android launcher UI is pinned at native/recomp-ui.
 - tools/recompile-gba.sh runs the maintained GBARecomp CLI and validates generated ARM/Thumb-derived C++ shards, dispatch table and CMake project.
 - tools/build-native-port.sh runs recompilation and compiles the generated C++ into libgbarecomp_game.a.
-- GitHub Actions builds the actual native GBARecomp compiler and uploads it as an artifact.
+- `ports/rkanoid` is the first title-specific integration, using the MIT-licensed @rkanoid Modern GBA homebrew as a test target. Its workflow builds an ARM64 Android APK with the shared SDL host.
 
-**Important:** this is not yet a one-click ROM-to-APK product. Static recompilation now also builds the generated C++ into a native static library. A playable app still needs the shared Android host connected to that library, title-specific cartridge configuration, and device testing. The engine includes an SDL-based Android host; GamePort Studio has not integrated it into its APK yet. See [Android runtime integration](docs/ANDROID_RUNTIME_INTEGRATION.md). The Android app does not yet invoke that build pipeline. See [Port development status](docs/PORTING_PIPELINE.md).
+**Important:** this is not yet a universal one-click ROM-to-APK product. The @rkanoid sample has a title-specific build pipeline that connects generated C++ to the shared Android SDL host. Other games still need their own cartridge configuration, runtime hooks and device testing. The main GamePort Studio inspector APK does not yet compile arbitrary games itself. See [Android runtime integration](docs/ANDROID_RUNTIME_INTEGRATION.md) and [the sample port](ports/rkanoid/README.md).
 
 GB and GBC are not supported by the GBA backend. They require a separate native LR35902 recompilation/runtime project.
 
