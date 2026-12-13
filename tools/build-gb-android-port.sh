@@ -45,11 +45,6 @@ done
 if [[ -z "$ROM" ]]; then echo "ERROR: --rom is required." >&2; usage >&2; exit 2; fi
 if [[ ! -f "$ROM" ]]; then echo "ERROR: ROM not found: $ROM" >&2; exit 2; fi
 ROM_ABS="$(cd "$(dirname "$ROM")" && pwd)/$(basename "$ROM")"
-EXT="${ROM_ABS##*.}"; EXT="${EXT,,}"
-if [[ "$EXT" != "gb" && "$EXT" != "gbc" ]]; then
-  echo "ERROR: This backend accepts .gb and .gbc files only (received .$EXT)." >&2
-  exit 2
-fi
 if [[ -z "$SDL2_SOURCE" || ! -f "$SDL2_SOURCE/CMakeLists.txt" ]]; then
   echo "ERROR: Provide the root of an SDL2 source checkout with --sdl2-source or SDL2_SOURCE_DIR." >&2
   exit 2
