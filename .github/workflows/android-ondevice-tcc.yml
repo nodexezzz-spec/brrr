@@ -37,7 +37,8 @@ jobs:
           grep -Fxq 'assets/gameport_tcc/include/stdio.h' apk-contents.txt
           grep -Fxq 'assets/gameport_tcc/include/stdint.h' apk-contents.txt
           grep -Fxq 'assets/gameport_tcc/libtcc1_src/lib-arm64.c' apk-contents.txt
-          echo "PASS: ARM64 native library, TinyCC Android headers and ARM64 runtime source are packaged."
+          grep -Fxq 'assets/gameport_gbrt/include/gbrt.h' apk-contents.txt
+          echo "PASS: ARM64 native library, TinyCC Android headers, ARM64 helper source and GB runtime headers are packaged."
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.10.1-TinyCC-assets
