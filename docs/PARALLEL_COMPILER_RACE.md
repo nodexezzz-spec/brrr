@@ -3,14 +3,14 @@
 Branch: `parallel-compiler-race`
 
 ## Intended behavior
-The engine race coordinator starts all installed compiler backends concurrently. A backend wins only after its output passes the supplied artifact validator. Failed or invalid outputs cannot win; once a valid artifact wins, remaining tasks are cancelled and reported as race losers.
+The engine race coordinator starts all installed compiler backends concurrently. Candidate display/registration order is Clang/LLVM, Zig, GCC, cproc, then TinyCC as the final fallback (all available candidates still race concurrently). A backend wins only after its output passes the supplied artifact validator. Failed or invalid outputs cannot win; once a valid artifact wins, remaining tasks are cancelled and reported as race losers.
 
 ## Candidate backends
-- Clang/LLVM
-- Zig
-- GCC
-- TinyCC
-- cproc
+1. Clang/LLVM
+2. Zig
+3. GCC
+4. cproc
+5. TinyCC (último recurso)
 
 ## Important implementation boundary
 This commit adds the compiler-race orchestration contract, not five compiler distributions. The current Android APK contains TinyCC only. Clang, Zig, GCC and cproc are reported as unavailable until Android ARM64-hosted compiler binaries/libraries, their matching Android sysroot/linker setup, and executable smoke tests are bundled. NDK's normal Linux-host clang binary cannot simply be copied into an Android APK and run on the phone.
