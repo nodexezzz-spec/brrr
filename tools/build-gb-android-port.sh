@@ -59,10 +59,14 @@ if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
   exit 2
 fi
 
-if [[ ! -f "$ENGINE_DIR/CMakeLists.txt" ]]; then
+if [[ ! -d "$ENGINE_DIR/.git" ]]; then
   mkdir -p "$(dirname "$ENGINE_DIR")"
-  git clone --filter=blob:none https://github.com/arcanite24/gb-recompiled.git "$ENGINE_DIR"
+  git clone --filter=blob:none --no-checkout https://github.com/arcanite24/gb-recompiled.git "$ENGINE_DIR"
 fi
+if ! git -C "$ENGINE_DIR" cat-file -e "$GBRECOMP_COMMIT^{commit}" 2>/dev/null; then
+  git -C "$ENGINE_DIR" fetch --depth 1 origin "$GBRECOMP_COMMIT"
+fi
+git -C "$ENGINE_DIR" checkout --detach "$GBRECOMP_COMMIT"
 ACTUAL_COMMIT="$(git -C "$ENGINE_DIR" rev-parse HEAD)"
 if [[ "$ACTUAL_COMMIT" != "$GBRECOMP_COMMIT" ]]; then
   echo "ERROR: GB Recompiled checkout is not the pinned revision." >&2
