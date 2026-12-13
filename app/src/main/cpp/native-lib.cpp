@@ -128,7 +128,7 @@ Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_nodex_gameportstudio_MainActivity_runGbRecompilerAndCompile(
+Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         JNIEnv* env, jobject, jbyteArray romArray, jstring romName, jstring filesPath,
         jobject assetManager, jstring nativeLibDir) {
     clearErrors();
