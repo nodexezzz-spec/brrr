@@ -187,4 +187,8 @@ tasks.configureEach { task ->
     if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
         task.dependsOn(stageTinyCCAssets, stagePlayerTemplate, stageZigOnDevice)
     }
+    // JNI library source sets also consume the generated libzig.so directory.
+    if (task.name.startsWith('merge') && task.name.endsWith('JniLibFolders')) {
+        task.dependsOn(stageZigOnDevice)
+    }
 }
