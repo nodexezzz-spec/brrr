@@ -1,42 +1,21 @@
-# Native GBA port build pipeline
+# Port development status
 
-GamePort Studio now has a repeatable build entry point for **existing, title-specific GBARecomp projects**. This produces an Android APK whose game code is statically recompiled to native code and linked with the project's Android runtime. It is not a full-system emulator wrapper.
+## GBA: native static recompilation
 
-## What this pipeline can build
+The project now tracks the maintained GBARecomp framework. Its native CLI analyzes a GBA image, discovers ARM/Thumb functions, and emits C++ shards plus a static-library build project.
 
-- A GBA title that already has a working GBARecomp game project.
-- A title-specific Android Gradle app, CMake integration, and pinned engine submodule.
-- Only the exact ROM revision whose SHA-1 is declared in both the Android Gradle manifest and `game_android.toml`.
+The pipeline has three separate stages:
 
-## What it cannot do yet
+1. Recompile: analyze the original GBA image and emit native C++.
+2. Link a game host: connect the generated gbarecomp_game library to the shared GBA hardware runtime and a title-specific host. Configure entry points, cartridge/save hardware, BIOS behavior and title-specific hooks.
+3. Qualify Android: build the Android host with NDK/SDL, then verify boot, menus, gameplay, touch/gamepad input, audio and saves on a device.
 
-- Turn an arbitrary `.gba` file into a finished game port without a game-specific project.
-- Create missing title-specific configuration, function coverage, cartridge support, or Android UI automatically.
-- Convert GB or GBC ROMs. The current native backend is GBA-only.
-- Build directly on the Android phone from the GamePort Studio UI. The current builder script runs on a computer with Android SDK/NDK, JDK 17, CMake 3.24+, Python 3.11+, and the game's required submodules.
+Stage 1 is automated by tools/recompile-gba.sh. Stages 2 and 3 still need title-specific integration. The upstream getting-started guide explicitly distinguishes a generated static library from a complete playable game.
 
-## Build a configured title
+## GB/GBC
 
-Keep the ROM and BIOS outside Git. Clone the game project with its submodules and then run:
+Not covered by GBARecomp. Game Boy and Game Boy Color use the LR35902 CPU and a different hardware model; they need a separate native translation backend and runtime.
 
-```sh
-tools/build-native-port.sh \
-  --game-dir /path/to/GameRecompProject \
-  --rom /private/path/to/your-game.gba \
-  --bios /private/path/to/gba_bios.bin \
-  --abi arm64-v8a
-```
+## Safety and distribution
 
-The script:
-1. Checks the game project's Android and CMake integration.
-2. Calculates the ROM SHA-1 and refuses a mismatch against the title's own Android manifests.
-3. Calls the project's Android Gradle build with the ROM/BIOS paths as local build inputs.
-4. Verifies that `app-debug.apk` was produced.
-
-The normal APK setup screen asks the player to select their own matching ROM and BIOS. The script does **not** embed either file, upload them, or commit them. Do not publish ROM-derived code or APKs unless you have permission to distribute them and have checked every dependency's license.
-
-## Backend and licensing
-
-The framework is [GBARecomp](https://github.com/mstan/gbarecomp), a static recompilation toolchain. It and some game integrations use the PolyForm Noncommercial 1.0.0 license. Read the upstream license and each title project's license before using or redistributing a build. A successful C++ compile is not proof of full gameplay compatibility; validate boot, menus, input, audio, saves, and gameplay on a real device.
-
-GB and GBC require a separate Game Boy CPU/backend and are not covered by this pipeline.
+Use ROM and BIOS dumps you are authorized to use. Keep them outside Git and CI artifacts. Do not publish generated ROM-derived code or game APKs unless you have distribution rights and have checked the framework and title-specific licenses.
