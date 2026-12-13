@@ -70,7 +70,9 @@ target_compile_features(gameport-native PRIVATE cxx_std_20)
 target_link_libraries(gameport-native PRIVATE
     libtcc
     gbrecomp_core
+    "-Wl,--whole-archive"
     gbrt
+    "-Wl,--no-whole-archive"
     SDL2
     ${log-lib}
     ${android-lib}
