@@ -24,6 +24,8 @@ jobs:
         run: |
           sdkmanager "platform-tools" "build-tools;35.0.0" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Compile the platform-independent engine module
+        run: gradle --no-daemon --stacktrace :engine:compileKotlin
       - name: Build GamePort Studio and standalone SDL2 player template
         run: gradle --no-daemon --stacktrace assembleDebug
       - name: Verify TinyCC assets inside APK
