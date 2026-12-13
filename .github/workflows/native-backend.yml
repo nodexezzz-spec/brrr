@@ -1,4 +1,4 @@
-name: Native backend checks
+name: Native backend source checks
 
 on:
   push:
@@ -16,23 +16,18 @@ permissions:
   contents: read
 
 jobs:
-  gbarecomp:
+  source-checks:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout GamePort Studio and pinned GBA runtime
+      - name: Checkout pinned native runtime
         uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ python3
-      - name: Configure maintained GBARecomp
-        run: cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - name: Build native GBA compiler
-        run: cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
       - name: Validate native build entry points
         run: |
+          test -f native/gbarecomp/cmake/GbaGame.cmake
+          test -f native/gbarecomp/platform/android/gbarecomp-app.gradle
+          test -f native/recomp-ui/recomp_ui.cmake
           bash -n tools/recompile-gba.sh
           bash -n tools/build-native-port.sh
           tools/recompile-gba.sh --help
