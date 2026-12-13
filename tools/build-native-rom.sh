@@ -31,7 +31,7 @@ elif len(h)>=0xC0:
  code=h[0xAC:0xB0]
  complement=(-sum(h[0xA0:0xBD])-0x19)&0xFF
  valid=all((48<=c<=57) or (65<=c<=90) for c in code) and any(65<=c<=90 for c in code)
- if valid and h[0xB2]==complement: print("GBA")
+ if valid and h[0xBD]==complement: print("GBA")
  else:
   print("ERROR: no valid GB/GBC/GBA cartridge header found (including GBA header complement).",file=sys.stderr); sys.exit(2)
 else:
@@ -41,7 +41,7 @@ PLATFORM="$(python3 - "$ROM" <<'PY'
 import sys
 h=open(sys.argv[1],'rb').read(0x200)
 if len(h)>=0x150 and h[0x104:0x107]==bytes([0xCE,0xED,0x66]): print("GB_GBC")
-elif len(h)>=0xC0 and h[0xB2]==((-sum(h[0xA0:0xBD])-0x19)&0xFF): print("GBA")
+elif len(h)>=0xC0 and h[0xBD]==((-sum(h[0xA0:0xBD])-0x19)&0xFF): print("GBA")
 else: sys.exit(2)
 PY
 )"
