@@ -6,7 +6,7 @@ This document describes the **on-device TinyCC experiment** on branch `on-device
 
 - Repository: https://github.com/nodexezzz-spec/brrr
 - Branch: `on-device-tcc-spike`
-- Diagnostic build commit: `3c6bf6f527ac65c2c5ebbbff3fae56dadb258f33`
+- Latest source commit: `ecf3ceb54dcfdc5bf4068d11ea9e276aab1d3c07` (defers native library loading until the user starts a compiler action).\n- Diagnostic build commit: `3c6bf6f527ac65c2c5ebbbff3fae56dadb258f33`
 - Documentation commits: `1745265cf1001082b89e688679cfd4430ae85069` and `a849f750b9896068e34227adc6858417695b2f61`
 - Workflow: `.github/workflows/android-ondevice-tcc.yml`
 - Workflow run 70: https://github.com/nodexezzz-spec/brrr/actions/runs/49145873373
@@ -49,7 +49,7 @@ This is the design implemented in code, not a guarantee that every step has succ
 - ELF symbol inspection confirmed `gb_platform_init` and `gb_context_create` are exported as global symbols.
 - The nested player-template APK also passed ZIP integrity checking and contains `libSDL2.so`, `libgameport-native.so`, and the placeholder `libmain.so`.
 
-### Not yet verified (do not describe these as working)
+### Latest startup change\n\n- `MainActivity` no longer calls `System.loadLibrary("gameport-native")` during `onCreate`. It attempts to load the native library only after the user presses the compiler smoke-test or port-generation button. This is intended to keep the launcher UI accessible if native loading fails.\n- The change is committed as `ecf3ceb54dcfdc5bf4068d11ea9e276aab1d3c07`.\n- CI run: https://github.com/nodexezzz-spec/brrr/actions/runs/49146555657 (status was in progress when this note was written).\n\n### Not yet verified (do not describe these as working)
 
 - App startup on a real phone. The user previously reported that earlier builds close immediately; this diagnostic build adds a persistent Java/Kotlin uncaught-exception report for the next launch.
 - Native crashes such as SIGSEGV are not guaranteed to be captured by that Java exception handler; Android Logcat/tombstone data may still be needed.
