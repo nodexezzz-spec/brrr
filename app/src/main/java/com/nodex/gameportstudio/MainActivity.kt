@@ -26,7 +26,7 @@ class MainActivity : Activity() {
         page.addView(label("GAMEPORT STUDIO", 27f, Color.WHITE, true))
         page.addView(label("Native port research • GB / GBC / GBA", 14f, Color.rgb(184, 160, 220), false))
         page.addView(space(22))
-        page.addView(label("Importa una ROM que tengas derecho a utilizar. Esta primera versión inspecciona el formato y los metadatos: todavía no convierte ROMs en ports nativos.", 15f, Color.LTGRAY, false))
+        page.addView(label("Importa una ROM que tengas derecho a utilizar. El analizador identifica GB, GBC y GBA. El repositorio ya incluye un backend de recompilación nativa para GBA, pero todavía requiere proyectos específicos por juego y esta APK aún no genera ports jugables.", 15f, Color.LTGRAY, false))
         page.addView(space(18))
         page.addView(Button(this).apply { text = "SELECCIONAR ROM"; setOnClickListener { openRomPicker() } }, matchWrap())
         selected = label("Ningún archivo seleccionado", 14f, Color.LTGRAY, false)
