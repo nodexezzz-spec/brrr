@@ -1,0 +1,78 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def sdlVersion = 'release-2.30.11'
+def sdlArchive = layout.buildDirectory.file('SDL-release-2.30.11.zip')
+def sdlGenerated = layout.buildDirectory.dir('generated/sdl2')
+
+android {
+    namespace 'com.nodex.gameportplayer'
+    compileSdk 35
+    defaultConfig {
+        // This package identifier is patched to a per-ROM identifier when the
+        // APK is created on-device. Keep its byte length exactly 20 chars.
+        applicationId 'com.nodex.gp00000000'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake { cppFlags '-std=c++20' }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    sourceSets {
+        main {
+            java.srcDir(sdlGenerated.map { it.dir('java') })
+            res.srcDir(sdlGenerated.map { it.dir('res') })
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+}
+
+def stageSdlJava = tasks.register('stageSdlJava') {
+    outputs.dir(sdlGenerated)
+    doLast {
+        def archive = sdlArchive.get().asFile
+        if (!archive.exists()) {
+            archive.parentFile.mkdirs()
+            ant.get(src: "https://codeload.github.com/libsdl-org/SDL/zip/refs/tags/${sdlVersion}", dest: archive)
+        }
+        def root = sdlGenerated.get().asFile
+        copy {
+            from(zipTree(archive)) {
+                include 'SDL-release-2.30.11/android-project/app/src/main/java/**'
+                eachFile { d ->
+                    def marker = 'android-project/app/src/main/java/'
+                    d.path = d.path.substring(d.path.indexOf(marker) + marker.length())
+                }
+                includeEmptyDirs = false
+            }
+            into new File(root, 'java')
+        }
+        copy {
+            from(zipTree(archive)) {
+                include 'SDL-release-2.30.11/android-project/app/src/main/res/**'
+                eachFile { d ->
+                    def marker = 'android-project/app/src/main/res/'
+                    d.path = d.path.substring(d.path.indexOf(marker) + marker.length())
+                }
+                includeEmptyDirs = false
+            }
+            into new File(root, 'res')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn(stageSdlJava) }
