@@ -127,21 +127,8 @@ def stagePlayerTemplate = tasks.register('stagePlayerTemplate') {
             into destination
             rename { 'gameport-player-template.apk' }
         }
-        def signingDir = new File(destination, 'gameport-signing')
-        signingDir.mkdirs()
-        def keyStore = new File(signingDir, 'gameport.keystore')
-        if (!keyStore.exists()) {
-            def keytool = new File(System.getProperty('java.home'), 'bin/keytool')
-            project.exec {
-                commandLine keytool.absolutePath, '-genkeypair', '-v',
-                    '-keystore', keyStore.absolutePath,
-                    '-storepass', 'gameport-local-signing',
-                    '-alias', 'gameport',
-                    '-keypass', 'gameport-local-signing',
-                    '-storetype', 'JKS', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
-                    '-dname', 'CN=GamePort Studio Local'
-            }
-        }
+        // Signing keys are generated and kept in Android Keystore on the user's
+        // device; no private key is embedded in the APK template.
     }
 }
 
