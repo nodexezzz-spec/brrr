@@ -24,9 +24,9 @@ class MainActivity : Activity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 28, 24, 24); setBackgroundColor(Color.rgb(10, 8, 18)) }
         val scroll = ScrollView(this).apply { addView(page) }
         page.addView(label("GAMEPORT STUDIO", 27f, Color.WHITE, true))
-        page.addView(label("Native port research • GB / GBC / GBA", 14f, Color.rgb(184, 160, 220), false))
+        page.addView(label("Native port builder • GBA / GB / GBC analysis", 14f, Color.rgb(184, 160, 220), false))
         page.addView(space(22))
-        page.addView(label("Importa una ROM que tengas derecho a utilizar. El analizador identifica GB, GBC y GBA. El repositorio ya incluye un backend de recompilación nativa para GBA, pero todavía requiere proyectos específicos por juego y esta APK aún no genera ports jugables.", 15f, Color.LTGRAY, false))
+        page.addView(label("Importa una ROM para identificar su consola y leer sus datos básicos. Para GBA ya existe un flujo de compilación nativa real, pero necesita un proyecto específico para ese juego y se ejecuta en un ordenador con Android SDK/NDK. Esta APK todavía no compila ports por sí sola. GB y GBC aún no tienen backend nativo.", 15f, Color.LTGRAY, false))
         page.addView(space(18))
         page.addView(Button(this).apply { text = "SELECCIONAR ROM"; setOnClickListener { openRomPicker() } }, matchWrap())
         selected = label("Ningún archivo seleccionado", 14f, Color.LTGRAY, false)
@@ -35,9 +35,16 @@ class MainActivity : Activity() {
         page.addView(space(16))
         result = label("El informe aparecerá aquí.", 14f, Color.WHITE, false).apply { setPadding(16, 16, 16, 16); setBackgroundColor(Color.rgb(27, 21, 39)) }
         page.addView(result, matchWrap())
+        page.addView(space(16))
+        page.addView(Button(this).apply {
+            text = "VER FLUJO DE COMPILACIÓN NATIVA"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nodexezzz-spec/brrr/blob/main/docs/PORTING_PIPELINE.md")))
+            }
+        }, matchWrap())
         page.addView(space(20))
-        page.addView(label("HOJA DE RUTA", 17f, Color.WHITE, true))
-        page.addView(label("1. Analizador de ROM y detección de mappers.\n2. Inventario de recursos y formatos.\n3. Traducción/reconstrucción para familias de juegos compatibles.\n4. Generación de proyectos Android nativos.", 14f, Color.LTGRAY, false))
+        page.addView(label("ESTADO DEL PROYECTO", 17f, Color.WHITE, true))
+        page.addView(label("• GBA: recompilador nativo y plantilla de compilación por juego.\n• GB / GBC: análisis de cabecera disponible; backend nativo pendiente.\n• Una compilación correcta no garantiza compatibilidad completa: cada juego debe probarse.", 14f, Color.LTGRAY, false))
         setContentView(scroll)
     }
 
@@ -84,8 +91,8 @@ private object RomInspector {
         val looksGba = gbaCode.length == 4 && gbaCode.all { it.isLetterOrDigit() } && gbaCode.any { it.isLetter() }
         val looksGb = (header[0x104].toInt() and 0xFF) == 0xCE && (header[0x105].toInt() and 0xFF) == 0xED && (header[0x106].toInt() and 0xFF) == 0x66
         return when {
-            looksGba -> "Formato detectado: Game Boy Advance\nTítulo: ${gbaTitle.ifBlank { "Desconocido" }}\nCódigo: $gbaCode\n\nCabecera reconocida. El análisis profundo y la conversión a port nativo aún no están implementados."
-            looksGb -> { val flag = header[0x143].toInt() and 0xFF; val platform = if (flag == 0x80 || flag == 0xC0) "Game Boy Color" else "Game Boy"; "Formato detectado: $platform\nTítulo: ${gbTitle.ifBlank { "Desconocido" }}\n\nCabecera reconocida. El análisis profundo y la conversión a port nativo aún no están implementados." }
+            looksGba -> "Formato detectado: Game Boy Advance\nTítulo: ${gbaTitle.ifBlank { "Desconocido" }}\nCódigo: $gbaCode\n\nCabecera reconocida. Para crear un port nativo hace falta un proyecto de recompilación específico para esta versión del juego."
+            looksGb -> { val flag = header[0x143].toInt() and 0xFF; val platform = if (flag == 0x80 || flag == 0xC0) "Game Boy Color" else "Game Boy"; "Formato detectado: $platform\nTítulo: ${gbTitle.ifBlank { "Desconocido" }}\n\nCabecera reconocida. El backend nativo de GB/GBC todavía no está implementado." }
             else -> "No se reconoce una cabecera GB/GBC/GBA estándar. Comprueba que el archivo no esté comprimido ni dañado."
         }
     }
