@@ -187,10 +187,20 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         if (!rom) return toJava(env, "ERROR: GB Recompiled rechazó la ROM (cabecera o tamaño no válido).");
 
         gbrecomp::AnalyzerOptions analyzerOptions;
+        // Mobile safety limits: the upstream defaults allow an unbounded
+        // instruction walk and a second aggressive sweep over every ROM byte.
+        // On-device this can exhaust the isolated process and Android kills it.
         analyzerOptions.analyze_all_banks = true;
-        analyzerOptions.aggressive_scan = true;
-        setNativeStage(base, "Analizando bancos y funciones de la ROM");
+        analyzerOptions.aggressive_scan = false;
+        analyzerOptions.max_instructions = 150000;
+        setNativeStage(base, "Analizando ROM (modo móvil limitado a 150000 instrucciones)");
         const auto analysis = gbrecomp::analyze(*rom, analyzerOptions);
+        setNativeStage(base, "Análisis terminado; comprobando límites y preparando IR");
+        if (analysis.instructions.size() >= analyzerOptions.max_instructions) {
+            return toJava(env,
+                "ERROR: El análisis alcanzó el límite seguro de 150000 instrucciones. "
+                "No se generará un port incompleto. Esta ROM necesita un análisis segmentado.");
+        }
 
         gbrecomp::ir::BuilderOptions builderOptions;
         builderOptions.emit_comments = false;
