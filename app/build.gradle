@@ -138,7 +138,7 @@ def stagePlayerTemplate = tasks.register('stagePlayerTemplate') {
                     '-storepass', 'gameport-local-signing',
                     '-alias', 'gameport',
                     '-keypass', 'gameport-local-signing',
-                    '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
+                    '-storetype', 'JKS', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
                     '-dname', 'CN=GamePort Studio Local'
             }
         }
