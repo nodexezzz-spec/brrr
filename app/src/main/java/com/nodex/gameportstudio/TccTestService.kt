@@ -33,7 +33,7 @@ class TccTestService : Service() {
         true
     }
 
-    private external fun runTccSmokeTest(assetManager: android.content.res.AssetManager, filesPath: String)
+    private external fun runTccSmokeTest(assetManager: android.content.res.AssetManager, filesPath: String): String
 
     override fun onCreate() {
         super.onCreate()
