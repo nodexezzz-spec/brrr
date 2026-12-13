@@ -15,8 +15,8 @@ android {
         applicationId 'com.nodex.gameportstudio'
         minSdk 26
         targetSdk 35
-        versionCode 10
-        versionName '0.10.0'
+        versionCode 11
+        versionName '0.11.0'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
@@ -37,6 +37,7 @@ android {
 // assets. CMake configure runs too late for merge*Assets on some AGP versions,
 // so this task owns the packaging order and uses the exact pinned source.
 def tinyccCommit = '09a037a7d1f8de9fc1aba3baeb37a017132ba1f3'
+def gbRecompiledCommit = '9150f87d82fa98abcb6ea22329170463f9702eb8'
 def tinyccGeneratedAssets = layout.buildDirectory.dir('generated/tinyccAssets')
 android.sourceSets.main.assets.srcDir(tinyccGeneratedAssets)
 
@@ -72,10 +73,28 @@ def stageTinyCCAssets = tasks.register('stageTinyCCAssets') {
             }
             into new File(destination, 'gameport_tcc/libtcc1_src')
         }
+
+        // Bundle the exact GB Recompiled runtime headers required by generated C.
+        def gbZip = new File(layout.buildDirectory.get().asFile, "gb-recompiled-${gbRecompiledCommit}.zip")
+        if (!gbZip.exists()) {
+            ant.get(src: "https://codeload.github.com/arcanite24/gb-recompiled/zip/${gbRecompiledCommit}", dest: gbZip)
+        }
+        copy {
+            from(zipTree(gbZip)) {
+                include '*/runtime/include/**'
+                eachFile { details ->
+                    def marker = 'runtime/include/'
+                    details.path = details.path.substring(details.path.indexOf(marker) + marker.length())
+                }
+                includeEmptyDirs = false
+            }
+            into new File(destination, 'gameport_gbrt/include')
+        }
         def required = [
             new File(destination, 'gameport_tcc/include/stdio.h'),
             new File(destination, 'gameport_tcc/include/stdint.h'),
-            new File(destination, 'gameport_tcc/libtcc1_src/lib-arm64.c')
+            new File(destination, 'gameport_tcc/libtcc1_src/lib-arm64.c'),
+            new File(destination, 'gameport_gbrt/include/gbrt.h')
         ]
         required.each { file ->
             if (!file.isFile() || file.length() == 0) {
