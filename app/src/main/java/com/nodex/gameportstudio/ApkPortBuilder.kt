@@ -9,8 +9,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.PrivateKey
 import java.security.KeyPairGenerator
-import android.security.KeyGenParameterSpec
-import android.security.KeyProperties
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import javax.security.auth.x500.X500Principal
 import java.math.BigInteger
 import java.util.Date
