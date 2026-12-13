@@ -1,4 +1,4 @@
-name: Android on-device SDL2 and compiler
+name: Android standalone port APK builder
 
 on:
   push:
@@ -24,7 +24,7 @@ jobs:
         run: |
           sdkmanager "platform-tools" "build-tools;35.0.0" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build ARM64 APK with SDL2, GB runtime and embedded TinyCC
+      - name: Build GamePort Studio and standalone SDL2 player template
         run: gradle --no-daemon --stacktrace assembleDebug
       - name: Verify TinyCC assets inside APK
         shell: bash
@@ -45,7 +45,7 @@ jobs:
           echo "PASS: ARM64 app, SDL2 dependency, TinyCC assets and GB runtime headers are packaged."
       - uses: actions/upload-artifact@v4
         with:
-          name: GamePort-Studio-0.12.0-SDL2-runtime
+          name: GamePort-Studio-0.13.0-APK-builder
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             apk-contents.txt
