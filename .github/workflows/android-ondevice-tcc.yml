@@ -58,7 +58,7 @@ jobs:
           echo "PASS: standalone player APK, separate ARM64 TinyCC smoke library, SDL2/GBRT and signing assets are packaged."
       - uses: actions/upload-artifact@v4
         with:
-          name: GamePort-Studio-0.13.5-tcc-isolated-core
+          name: GamePort-Studio-0.13.6-native-crash-diagnostics
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             apk-contents.txt
