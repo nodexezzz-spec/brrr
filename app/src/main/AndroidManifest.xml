@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:name=".GamePortApplication" android:allowBackup="false" android:label="GamePort Studio" android:theme="@android:style/Theme.Material.NoActionBar">
         <service android:name=".TccTestService" android:exported="false" android:process=":tcc" />
+        <service android:name=".PortBuildService" android:exported="false" android:process=":portbuild" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
