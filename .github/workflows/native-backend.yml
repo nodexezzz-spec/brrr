@@ -4,8 +4,11 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'native/**'
+      - 'native/gbarecomp'
+      - 'native/recomp-ui'
       - '.gitmodules'
+      - 'tools/recompile-gba.sh'
+      - 'tools/build-native-port.sh'
       - '.github/workflows/native-backend.yml'
   workflow_dispatch:
 
@@ -13,23 +16,24 @@ permissions:
   contents: read
 
 jobs:
-  gbarecompx:
+  gbarecomp:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout GamePort Studio and pinned backend
+      - name: Checkout GamePort Studio and pinned GBA runtime
         uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ pkg-config
-      - name: Configure GBARecompX (headless/stub backend)
-        working-directory: native/gbarecompx
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGBARECOMP_USE_RAYLIB=OFF
-      - name: Build native recompilation framework and tests
-        working-directory: native/gbarecompx
-        run: cmake --build build --parallel 2
-      - name: Run framework tests
-        working-directory: native/gbarecompx
-        run: ctest --test-dir build --output-on-failure
+          sudo apt-get install -y cmake ninja-build g++ python3
+      - name: Configure maintained GBARecomp
+        run: cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build native GBA compiler
+        run: cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
+      - name: Validate native build entry points
+        run: |
+          bash -n tools/recompile-gba.sh
+          bash -n tools/build-native-port.sh
+          tools/recompile-gba.sh --help
+          tools/build-native-port.sh --help
