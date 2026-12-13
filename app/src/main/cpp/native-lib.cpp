@@ -57,28 +57,25 @@ bool writeText(const fs::path& path, const std::string& value) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
-        JNIEnv* env, jobject, jobject assetManager, jstring filesPath) {
+        JNIEnv* env, jobject, jobject, jstring filesPath) {
     clearErrors();
     TCCState* state = nullptr;
     try {
-        AAssetManager* manager = AAssetManager_fromJava(env, assetManager);
-        if (!manager) return toJava(env, "ERROR: Android no pudo abrir los recursos del compilador.");
-
         const char* base = env->GetStringUTFChars(filesPath, nullptr);
         if (!base) return toJava(env, "ERROR: No se pudo obtener el almacenamiento privado.");
         const fs::path runtimeDir = fs::path(base) / "gameport-tcc-smoke";
         env->ReleaseStringUTFChars(filesPath, base);
         fs::create_directories(runtimeDir);
 
-        __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: inicializando TinyCC");
-        atcc_set_asset_manager(manager);
-        atcc_set_error_func(nullptr, tccError);
-
-        // Deliberately keep this test independent from libtcc1 generation,
-        // executable-memory relocation and calling generated machine code.
-        // Those are separate stages and can terminate the process on Android.
-        state = atcc_new();
-        if (!state) return toJava(env, "ERROR: atcc_new no pudo crear el compilador. " + errors());
+        __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke 1/4: creando estado TinyCC sin extension libtcc1");
+        // Important: atcc_new() implicitly builds libtcc1 when its archive is
+        // missing. That path needs Android AssetManager and configured runtime
+        // paths, and is intentionally not part of this minimal compiler test.
+        // tcc_new() is sufficient for compiling a plain C translation unit to
+        // an object file and isolates the core compiler from libtcc1 packaging.
+        state = tcc_new();
+        if (!state) return toJava(env, "ERROR: tcc_new no pudo crear el compilador.");
+        tcc_set_error_func(state, nullptr, tccError);
 
         const char* source =
             "static int add_values(int a, int b) { return a + b; }\n"
@@ -86,16 +83,16 @@ Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
         const fs::path objectPath = runtimeDir / "smoke-test.o";
         std::string failure;
 
-        __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: seleccionando salida OBJ");
+        __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke 2/4: seleccionando salida OBJ");
         if (tcc_set_output_type(state, TCC_OUTPUT_OBJ) < 0)
             failure = "tcc_set_output_type(TCC_OUTPUT_OBJ) falló.";
         else {
-            __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: compilando C de prueba");
+            __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke 3/4: compilando C de prueba");
             if (tcc_compile_string(state, source) < 0)
                 failure = "TinyCC no pudo compilar el C de prueba.";
         }
         if (failure.empty()) {
-            __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: escribiendo objeto");
+            __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke 4/4: escribiendo objeto ELF");
             if (tcc_output_file(state, objectPath.c_str()) < 0)
                 failure = "TinyCC no pudo escribir el objeto de prueba.";
         }
@@ -109,11 +106,18 @@ Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
         if (!fs::is_regular_file(objectPath) || fs::file_size(objectPath) < 64)
             return toJava(env, "ERROR: TinyCC no generó un objeto válido.");
 
+        std::ifstream objectFile(objectPath, std::ios::binary);
+        unsigned char ident[EI_NIDENT]{};
+        objectFile.read(reinterpret_cast<char*>(ident), EI_NIDENT);
+        if (!objectFile || std::memcmp(ident, ELFMAG, SELFMAG) != 0 ||
+            ident[EI_CLASS] != ELFCLASS64 || ident[EI_DATA] != ELFDATA2LSB)
+            return toJava(env, "ERROR: TinyCC generó un objeto que no tiene cabecera ELF64 little-endian.");
+
         __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: compilación OBJ correcta");
         return toJava(env,
-            "TINYCC ARM64 COMPILACIÓN OK\n"
-            "El código C se compiló y se escribió como objeto ELF.\n"
-            "Esta prueba NO ejecuta código generado ni prueba todavía el enlazado del APK.");
+            "TINYCC CORE ARM64 OK\n"
+            "C compilado a objeto ELF64.\n"
+            "Esta prueba no prepara libtcc1 ni enlaza el runtime del juego.");
     } catch (const std::exception& e) {
         if (state) tcc_delete(state);
         return toJava(env, std::string("ERROR nativo en la prueba TinyCC: ") + e.what());
