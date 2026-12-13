@@ -49,7 +49,12 @@ Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
         atcc_set_asset_manager(manager);
         atcc_set_libtcc1_src_path("gameport_tcc/libtcc1_src");
         atcc_set_include_path("gameport_tcc/include");
-        atcc_set_libtcc1_dest_path(runtimeLibDir.c_str());
+        // libtcc_ext concatenates DEST_PATH + "libtcc1.a" when checking whether
+        // the runtime archive already exists. The trailing slash is required.
+        std::string runtimeLibDirWithSlash = runtimeLibDir.string();
+        if (runtimeLibDirWithSlash.empty() || runtimeLibDirWithSlash.back() != '/')
+            runtimeLibDirWithSlash.push_back('/');
+        atcc_set_libtcc1_dest_path(runtimeLibDirWithSlash.c_str());
         atcc_set_libtcc1_obj_path(runtimeLibDir.c_str());
         atcc_set_error_func(nullptr, tccError);
 
@@ -65,23 +70,23 @@ Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
         const char* source =
             "static int add_values(int a, int b) { return a + b; }\n"
             "int gameport_smoke_test(void) { return add_values(19, 23); }\n";
-        const fs::path objectPath = runtimeDir / "smoke-test.o";
+        const fs::path objectPath = runtimeDir / "libgameport-tcc-smoke-test.so";
         std::string failure;
 
-        tccLog("Smoke 4/5: compilando C y generando objeto");
-        if (tcc_set_output_type(state, TCC_OUTPUT_OBJ) < 0)
-            failure = "tcc_set_output_type(TCC_OUTPUT_OBJ) falló.";
+        tccLog("Smoke 4/5: compilando C y enlazando biblioteca compartida ARM64");
+        if (tcc_set_output_type(state, TCC_OUTPUT_DLL) < 0)
+            failure = "tcc_set_output_type(TCC_OUTPUT_DLL) falló.";
         if (failure.empty() && tcc_compile_string(state, source) < 0)
             failure = "TinyCC no pudo compilar el C de prueba.";
         if (failure.empty() && tcc_output_file(state, objectPath.c_str()) < 0)
-            failure = "TinyCC no pudo escribir el objeto de prueba.";
+            failure = "TinyCC no pudo enlazar la biblioteca compartida de prueba.";
 
         tcc_delete(state);
         state = nullptr;
 
         if (!failure.empty()) return toJava(env, "ERROR: " + failure);
         if (!fs::is_regular_file(objectPath) || fs::file_size(objectPath) < 64)
-            return toJava(env, "ERROR: TinyCC no generó un objeto válido.");
+            return toJava(env, "ERROR: TinyCC no generó una biblioteca compartida válida.");
 
         std::ifstream objectFile(objectPath, std::ios::binary);
         Elf64_Ehdr header{};
@@ -89,16 +94,16 @@ Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
         if (!objectFile || std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
             header.e_ident[EI_CLASS] != ELFCLASS64 ||
             header.e_ident[EI_DATA] != ELFDATA2LSB ||
-            header.e_type != ET_REL || header.e_machine != EM_AARCH64) {
-            return toJava(env, "ERROR: El resultado no es un objeto ELF64 relocatable ARM64.");
+            header.e_type != ET_DYN || header.e_machine != EM_AARCH64) {
+            return toJava(env, "ERROR: El resultado no es una biblioteca ELF64 compartida ARM64.");
         }
 
-        tccLog("Smoke 5/5: objeto ELF64 ET_REL AArch64 verificado");
+        tccLog("Smoke 5/5: biblioteca ELF64 ET_DYN AArch64 verificada");
         return toJava(env,
             "TINYCC ARM64 OK\n"
             "Runtime libtcc1 preparado.\n"
-            "C compilado a objeto ELF64 ET_REL AArch64.\n"
-            "Prueba del compilador core completada; no verifica el enlace del runtime SDL2 del juego.");
+            "C compilado y enlazado a biblioteca ELF64 ET_DYN AArch64.\n"
+            "Prueba real de compilación y enlace TinyCC completada; no verifica el runtime SDL2 del juego.");
     } catch (const std::exception& e) {
         if (state) tcc_delete(state);
         return toJava(env, std::string("ERROR nativo en la prueba TinyCC: ") + e.what());
