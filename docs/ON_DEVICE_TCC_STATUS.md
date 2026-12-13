@@ -76,3 +76,11 @@ The APK is published as a GitHub Actions artifact attached to the workflow run a
 - ROMs and generated game code should remain local. Do not commit commercial ROMs, ROM-derived C files, or game assets to this public repository.
 - The APK signing key is generated and retained locally in Android Keystore; it must not be committed or embedded in the repository.
 - Respect the upstream projects' licenses and only use ROMs/assets you are authorized to use.
+
+
+## TinyCC crash isolation update (2026-12-13)
+
+- Commit `fd3a9125d5b4f418df4e9a1127d88b6f3553f5d1` replaced the old smoke test, which generated libtcc1, relocated generated code into executable memory and called it. The new test is deliberately compile-only: it creates a TinyCC state, compiles a small C function to an ELF object file, and checks that the object exists. It does not run generated machine code and does not claim that the full ROM-to-APK pipeline works.
+- Commit `ff3cf44aa28a0c184aaac38669120d3a4b2744d7` corrected newline escaping in the C test source and diagnostic messages.
+- The test writes phase markers to Android log tag `GamePortTCC` and catches ordinary C++ exceptions at the JNI boundary. A native fatal signal can still terminate the process before the app can display a message.
+- This is a diagnostic isolation change, not a confirmed fix for the Samsung device crash. The updated Android build must pass CI and still needs on-device verification.
