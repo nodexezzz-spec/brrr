@@ -110,6 +110,31 @@ std::string safePrefix(const std::string& name) {
     if (std::isdigit(static_cast<unsigned char>(out.front()))) out.insert(out.begin(), '_');
     return out;
 }
+bool runTool(const std::vector<std::string>& args, int timeoutSeconds) {
+    if (args.empty()) return false;
+    std::vector<char*> argv;
+    argv.reserve(args.size() + 1);
+    for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
+    argv.push_back(nullptr);
+    const pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        execv(args.front().c_str(), argv.data());
+        _exit(127);
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSeconds);
+    int status = 0;
+    while (std::chrono::steady_clock::now() < deadline) {
+        const pid_t result = waitpid(pid, &status, WNOHANG);
+        if (result == pid) return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        if (result < 0) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    }
+    kill(pid, SIGTERM);
+    waitpid(pid, &status, 0);
+    return false;
+}
+
 bool writeText(const fs::path& path, const std::string& value) {
     std::ofstream stream(path, std::ios::binary | std::ios::trunc);
     if (!stream) return false;
@@ -234,90 +259,75 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
                 header.e_type == ET_DYN && header.e_machine == EM_AARCH64;
         };
 
-        struct ExternalAttempt {
-            std::string id;
-            pid_t pid = -1;
-            fs::path output;
-            bool finished = false;
-        };
-        std::vector<ExternalAttempt> attempts;
         const fs::path toolchains = base / "toolchains";
-        const std::vector<std::pair<std::string, fs::path>> candidates = {
-            {"Clang", toolchains / "clang/bin/clang"},
-            {"Zig", toolchains / "zig/zig"},
-            {"GCC", toolchains / "gcc/bin/aarch64-unknown-linux-android-gcc"}
-        };
+        const fs::path zig = nativeLibraries / "libzig.so";
+        const fs::path cckit = base / "gameport-cckit";
+        const fs::path clangInclude = cckit / "clang/include";
+        const fs::path sysroot = cckit / "sysroot";
+        const fs::path apiLibs = sysroot / "usr/lib/aarch64-linux-android/26";
+        const fs::path builtins = cckit / "clang/lib/libclang_rt.builtins-aarch64-android.a";
         const std::string target = "aarch64-linux-android26";
-        for (const auto& candidate : candidates) {
-            if (!fs::is_regular_file(candidate.second) || access(candidate.second.c_str(), X_OK) != 0)
-                continue;
-            const fs::path compilerDir = outputDir / ("compiler-" + candidate.first);
-            fs::create_directories(compilerDir);
-            const fs::path output = compilerDir / "libmain.so";
-            std::vector<std::string> args;
-            if (candidate.first == "Zig") {
-                args = {candidate.second.string(), "cc", "-target", target};
-            } else if (candidate.first == "Clang") {
-                args = {candidate.second.string(), "--target=" + target};
-            } else {
-                args = {candidate.second.string()};
-            }
-            args.insert(args.end(), {"-shared", "-fPIC", "-Dmain=SDL_main",
-                "-Wl,-soname,libmain.so", "-I", runtimeInclude.string(),
-                "-I", outputDir.string(), "-L", nativeLibraries.string()});
-            for (const auto& file : sourceFiles) args.push_back((outputDir / file).string());
-            args.insert(args.end(), {"-lgameport-native", "-o", output.string()});
-            std::vector<char*> argv;
-            argv.reserve(args.size() + 1);
-            for (auto& arg : args) argv.push_back(arg.data());
-            argv.push_back(nullptr);
-            // posix_spawn no está disponible en todos los niveles de API Android
-            // que admite el proyecto. fork + execv permite mantener minSdk sin
-            // depender de esa API; el proceso hijo solo ejecuta execv/_exit.
-            const pid_t pid = fork();
-            if (pid == 0) {
-                execv(candidate.second.c_str(), argv.data());
-                _exit(127);
-            } else if (pid > 0) {
-                attempts.push_back({candidate.first, pid, output, false});
-                __android_log_print(ANDROID_LOG_INFO, "GamePortRace", "%s started", candidate.first.c_str());
-            } else {
-                __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "%s could not fork", candidate.first.c_str());
-            }
-        }
-
         fs::path objectPath;
         std::string winningCompiler;
-        const auto raceDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
-        while (!attempts.empty() && std::chrono::steady_clock::now() < raceDeadline && objectPath.empty()) {
-            for (auto& attempt : attempts) {
-                if (attempt.finished) continue;
-                int status = 0;
-                const pid_t result = waitpid(attempt.pid, &status, WNOHANG);
-                if (result == attempt.pid) {
-                    attempt.finished = true;
-                    if (WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
-                        isValidArm64SharedObject(attempt.output)) {
-                        objectPath = attempt.output;
-                        winningCompiler = attempt.id;
-                        break;
-                    }
-                    __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "%s failed validation/build",
-                                        attempt.id.c_str());
+        size_t compiledFiles = 0;
+
+        if (fs::is_regular_file(zig) && access(zig.c_str(), X_OK) == 0 &&
+            fs::is_regular_file(clangInclude / "stddef.h") &&
+            fs::is_regular_file(apiLibs / "crtbegin_so.o") &&
+            fs::is_regular_file(builtins)) {
+            setNativeStage(base, "Compilando C con Zig/Clang ARM64 incluido");
+            const fs::path compilerDir = outputDir / "compiler-Zig-Clang";
+            fs::create_directories(compilerDir);
+            std::vector<fs::path> objects;
+            bool compileOk = true;
+            for (size_t i = 0; i < sourceFiles.size(); ++i) {
+                const fs::path sourcePath = outputDir / sourceFiles[i];
+                if (!fs::is_regular_file(sourcePath)) { compileOk = false; break; }
+                const fs::path object = compilerDir / ("unit-" + std::to_string(i) + ".o");
+                std::vector<std::string> command = {
+                    zig.string(), "clang", "-target", target, "-O2", "-fPIC", "-nostdinc",
+                    "-isystem", clangInclude.string(),
+                    "-isystem", (sysroot / "usr/include").string(),
+                    "-isystem", (sysroot / "usr/include/aarch64-linux-android").string(),
+                    "-I", runtimeInclude.string(), "-I", outputDir.string(),
+                    "-Dmain=SDL_main", "-c", sourcePath.string(), "-o", object.string()
+                };
+                if (!runTool(command, 180)) { compileOk = false; break; }
+                objects.push_back(object);
+                ++compiledFiles;
+            }
+            if (compileOk && objects.size() == sourceFiles.size()) {
+                setNativeStage(base, "Enlazando libmain.so con Zig LLD y sysroot Android");
+                std::vector<std::string> link = {
+                    zig.string(), "ld.lld", "-EL", "--fix-cortex-a53-843419",
+                    "-z", "now", "-z", "relro", "--hash-style=gnu", "--eh-frame-hdr",
+                    "-m", "aarch64linux", "-shared", "-z", "max-page-size=16384",
+                    "-Bsymbolic", "-soname", "libmain.so", "-o",
+                    (compilerDir / "libmain.so").string(),
+                    (apiLibs / "crtbegin_so.o").string()
+                };
+                for (const auto& object : objects) link.push_back(object.string());
+                link.insert(link.end(), {
+                    "-L" + nativeLibraries.string(), "-lgameport-native",
+                    "-L" + apiLibs.string(), "-L" + (cckit / "clang/lib").string(),
+                    "-lclang_rt.builtins-aarch64-android", "-ldl", "-lc", "-lm",
+                    (apiLibs / "crtend_so.o").string()
+                });
+                if (runTool(link, 180) && isValidArm64SharedObject(compilerDir / "libmain.so")) {
+                    objectPath = compilerDir / "libmain.so";
+                    winningCompiler = "Zig/Clang + LLD";
                 }
             }
-            if (objectPath.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(80));
-        }
-        for (auto& attempt : attempts) {
-            if (!attempt.finished) {
-                kill(attempt.pid, SIGTERM);
-                waitpid(attempt.pid, nullptr, 0);
+            if (objectPath.empty()) {
+                __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "Bundled Zig/Clang failed; using TinyCC fallback");
             }
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "Bundled Zig/Clang or Android cckit is unavailable");
         }
 
-        size_t compiledFiles = sourceFiles.size();
         if (objectPath.empty()) {
             setNativeStage(base, "Último recurso: compilador TinyCC integrado");
+            compiledFiles = 0;
             TCCState* state = atcc_new();
             if (!state) return toJava(env, "ERROR: TinyCC no pudo crear el compilador de último recurso. " + errors());
             std::string failure;
