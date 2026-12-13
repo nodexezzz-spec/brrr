@@ -1,4 +1,5 @@
 name: Android on-device compiler spike
+# Re-run after fixing the TinyCC source checkout in CMake.
 
 on:
   push:
