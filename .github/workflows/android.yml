@@ -42,3 +42,4 @@ jobs:
           else
             git commit -m "Publish GamePort Studio 0.7.0 APK"
             git push
+            fi
