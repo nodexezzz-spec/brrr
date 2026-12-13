@@ -3,6 +3,10 @@ package com.nodex.gameportstudio
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.os.IBinder
 import android.content.res.AssetManager
 import android.graphics.Color
 import android.net.Uri
@@ -21,6 +25,40 @@ class MainActivity : Activity() {
     private var romBytes: ByteArray? = null
     private var pendingApkFile: File? = null
     private var nativeLoadError: String? = null
+    private var tccService: TccTestService.LocalBinder? = null
+    private var tccServiceBound = false
+    private var tccTestRunning = false
+    private val tccConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            tccService = service as? TccTestService.LocalBinder
+            if (tccService == null) {
+                tccTestRunning = false
+                result.text = "ERROR: No se pudo conectar con el proceso aislado de TinyCC."
+                return
+            }
+            Thread {
+                val message = try { tccService?.runSmokeTest(filesDir.absolutePath) ?: "ERROR: Servicio TinyCC no disponible." }
+                catch (e: Throwable) { "ERROR en servicio TinyCC: ${e.message ?: e.javaClass.simpleName}" }
+                runOnUiThread {
+                    result.text = message
+                    tccTestRunning = false
+                    unbindTccService()
+                }
+            }.start()
+        }
+        override fun onServiceDisconnected(name: ComponentName?) {
+            tccService = null
+            tccTestRunning = false
+            result.text = "EL PROCESO DE TINYCC SE HA CERRADO INESPERADAMENTE. GamePort Studio sigue funcionando."
+            unbindTccService()
+        }
+        override fun onBindingDied(name: ComponentName?) {
+            tccService = null
+            tccTestRunning = false
+            result.text = "ERROR: Android ha terminado el enlace con el proceso TinyCC."
+            unbindTccService()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,8 +121,6 @@ class MainActivity : Activity() {
         // JNI failures can terminate the process before Android draws the UI.
         // Native code is loaded only when the user explicitly starts a compiler test.
     }
-
-    private external fun runTccSmokeTest(assetManager: AssetManager, filesPath: String): String
 
     private external fun runGbRecompilerAndCompile(rom: ByteArray, romName: String, filesPath: String, assetManager: AssetManager, nativeLibraryDir: String): String
 
@@ -180,16 +216,33 @@ class MainActivity : Activity() {
     }
 
     private fun runNativeCompilerSmokeTest() {
-        if (!ensureNativeLoaded()) return
-        result.text = "Preparando TinyCC ARM64 y ejecutando la prueba local…"
-        Thread {
-            val message = try {
-                runTccSmokeTest(assets, filesDir.absolutePath)
-            } catch (e: Throwable) {
-                "ERROR: ${e.message ?: e.javaClass.simpleName}"
+        if (tccTestRunning) return
+        tccTestRunning = true
+        result.text = "Iniciando proceso independiente para TinyCC ARM64…"
+        try {
+            val intent = Intent(this, TccTestService::class.java)
+            tccServiceBound = bindService(intent, tccConnection, Context.BIND_AUTO_CREATE)
+            if (!tccServiceBound) {
+                tccTestRunning = false
+                result.text = "ERROR: Android no pudo iniciar el servicio aislado de TinyCC."
             }
-            runOnUiThread { result.text = message }
-        }.start()
+        } catch (e: Throwable) {
+            tccTestRunning = false
+            result.text = "ERROR iniciando TinyCC: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private fun unbindTccService() {
+        if (tccServiceBound) {
+            try { unbindService(tccConnection) } catch (_: Throwable) {}
+            tccServiceBound = false
+        }
+        tccService = null
+    }
+
+    override fun onDestroy() {
+        unbindTccService()
+        super.onDestroy()
     }
 
     private fun openRomPicker() {
