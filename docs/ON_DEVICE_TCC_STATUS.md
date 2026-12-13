@@ -1,0 +1,70 @@
+# On-device GB port builder (experimental)
+
+This document describes the **on-device TinyCC experiment** on branch `on-device-tcc-spike`. It supersedes older README statements about the app only inspecting ROM headers for this branch, but it does not claim that arbitrary ROM-to-APK generation is already proven end-to-end.
+
+## Source and reproducibility
+
+- Repository: https://github.com/nodexezzz-spec/brrr
+- Branch: `on-device-tcc-spike`
+- Diagnostic build commit: `3c6bf6f527ac65c2c5ebbbff3fae56dadb258f33`
+- Workflow: `.github/workflows/android-ondevice-tcc.yml`
+- Workflow run 70: https://github.com/nodexezzz-spec/brrr/actions/runs/49145873373
+- Result: GitHub Actions completed successfully (Gradle build, player template build, TinyCC asset check, artifact upload).
+- Artifact: `GamePort-Studio-0.13.0-APK-builder`, artifact ID `16689358759`. GitHub Actions artifacts expire; this run's expiry is 2027-01-12.
+
+## Integrated components
+
+- GB Recompiled: https://github.com/arcanite24/gb-recompiled, pinned upstream revision `9150f87d82fa98abcb6ea22329170463f9702eb8`.
+- TinyCC through libtcc-cmake: https://github.com/Alex2804/libtcc-cmake, pinned revision `09a037a7d1f8de9fc1aba3baeb37a017132ba1f3`.
+- SDL2 source release `2.30.11`.
+- SDL2 player template module, packaged into the app as `assets/gameport-player-template.apk`.
+- Android APK signing/verification dependency: `com.android.tools.build:apksig:8.7.3`.
+
+The exact build scripts, Gradle files, native C/C++ integration, Kotlin app code, manifest, and CI workflow are tracked in this branch. The workflow stages TinyCC headers/runtime source and GBRT headers into the APK assets. No ROM is uploaded by this workflow.
+
+## Intended pipeline
+
+1. User selects a local GB ROM using Android's document picker.
+2. GB Recompiled generates C sources and ROM data.
+3. TinyCC compiles the generated C into an ARM64 shared object (`libmain.so`), with the game entry point adapted to SDL's `SDL_main`.
+4. The generated library links against the packaged native runtime (`libgameport-native.so`) and SDL2.
+5. The APK builder copies the player template, replaces the placeholder `libmain.so`, assigns a deterministic per-ROM package ID, signs with a locally generated Android Keystore key, and verifies the APK with apksig.
+6. The app offers the resulting APK through Android's document picker.
+
+This is the design implemented in code, not a guarantee that every step has succeeded on a physical Android device.
+
+## Verification record
+
+### Confirmed for diagnostic build 0.13.0
+
+- GitHub Actions workflow run `49145873373` completed with conclusion `success`.
+- Gradle built the app and standalone SDL2 player template.
+- CI's TinyCC asset verification step passed.
+- Downloaded APK archive passed `unzip -t` (no ZIP integrity errors).
+- APK contains `libSDL2.so`, `libgameport-native.so`, `assets/gameport-player-template.apk`, TinyCC headers/runtime source, and GBRT headers.
+- Extracted native libraries identify as ELF64 / AArch64.
+- `libgameport-native.so` declares `libSDL2.so` as a dynamic dependency.
+
+### Not yet verified (do not describe these as working)
+
+- App startup on a real phone. The user previously reported that earlier builds close immediately; this diagnostic build adds a persistent Java/Kotlin uncaught-exception report for the next launch.
+- Native crashes such as SIGSEGV are not guaranteed to be captured by that Java exception handler; Android Logcat/tombstone data may still be needed.
+- Running TinyCC on-device to produce a valid game-specific `libmain.so`.
+- Successful runtime linking of a generated game library.
+- Signing and installing a generated per-game APK on a device.
+- A real GB ROM booting and being playable.
+- GBC support, broad ROM compatibility, and touch controls. The current player does not yet have a validated Game Boy touch overlay.
+
+## Diagnostic behaviour
+
+The app registers `GamePortApplication` to save an uncaught Java/Kotlin exception to `filesDir/last-crash.txt`. On the next launch, `MainActivity` checks for the report and offers to share it. This is diagnostic instrumentation only; it is not itself a crash fix.
+
+## Device and ABI
+
+The current native packaging is ARM64 (`arm64-v8a`) only. A 32-bit ARM or x86 device is not supported by this build.
+
+## Security and licensing
+
+- ROMs and generated game code should remain local. Do not commit commercial ROMs, ROM-derived C files, or game assets to this public repository.
+- The APK signing key is generated and retained locally in Android Keystore; it must not be committed or embedded in the repository.
+- Respect the upstream projects' licenses and only use ROMs/assets you are authorized to use.
