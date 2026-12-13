@@ -41,11 +41,12 @@ Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
     const char* base = env->GetStringUTFChars(filesPath, nullptr);
     if (!base) return toJava(env, "ERROR: No se pudo obtener el almacenamiento privado.");
     const std::string runtimeDir = std::string(base) + "/gameport-tcc";
+    const std::string runtimeLibDir = runtimeDir + "/lib";
     env->ReleaseStringUTFChars(filesPath, base);
 
     atcc_set_asset_manager(manager);
-    atcc_set_libtcc1_dest_path(runtimeDir.c_str());
-    atcc_set_libtcc1_obj_path(runtimeDir.c_str());
+    atcc_set_libtcc1_dest_path(runtimeLibDir.c_str());
+    atcc_set_libtcc1_obj_path(runtimeLibDir.c_str());
     atcc_set_error_func(nullptr, tccError);
 
     if (atcc_build_libtcc1() != 0) {
