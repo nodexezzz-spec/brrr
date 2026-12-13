@@ -19,6 +19,7 @@ class MainActivity : Activity() {
     private var selectedName = "game.gb"
     private var romBytes: ByteArray? = null
     private var pendingApkFile: File? = null
+    private var nativeLoadError: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +55,14 @@ class MainActivity : Activity() {
         page.addView(space(14))
         page.addView(Button(this).apply { text="VER COMPILACIONES"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/nodexezzz-spec/brrr/actions"))) } },matchWrap())
         setContentView(scroll)
+        // Load native code only after the UI exists. A missing/incompatible .so
+        // must be shown as an actionable diagnostic, not crash the launcher.
+        try {
+            System.loadLibrary("gameport-native")
+        } catch (e: Throwable) {
+            nativeLoadError = "${e.javaClass.simpleName}: ${e.message ?: "sin detalle"}"
+            result.text = "ERROR CARGANDO EL MOTOR NATIVO\n$nativeLoadError\n\nLa app ha podido abrirse, pero el compilador queda desactivado. Envía esta información para corregir el APK."
+        }
     }
 
     private external fun runTccSmokeTest(assetManager: AssetManager, filesPath: String): String
@@ -87,6 +96,7 @@ class MainActivity : Activity() {
     }
 
     private fun runLocalPortPipeline() {
+        nativeLoadError?.let { result.text = "Motor nativo no disponible: $it"; return }
         val bytes = romBytes ?: run { result.text = "Selecciona primero una ROM GB/GBC."; return }
         result.text = "Copiando runtime y preparando recompilador GB + TinyCC…"
         Thread {
@@ -127,6 +137,7 @@ class MainActivity : Activity() {
     }
 
     private fun runNativeCompilerSmokeTest() {
+        nativeLoadError?.let { result.text = "Motor nativo no disponible: $it"; return }
         result.text = "Preparando TinyCC ARM64 y ejecutando la prueba local…"
         Thread {
             val message = try {
@@ -181,7 +192,6 @@ class MainActivity : Activity() {
     private fun space(h:Int)=View(this).apply{layoutParams=LinearLayout.LayoutParams(1,h)}
     private fun matchWrap()=LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT)
     companion object {
-        init { System.loadLibrary("gameport-native") }
         private const val REQUEST_ROM=41
         private const val REQUEST_SAVE_APK=42
     }
