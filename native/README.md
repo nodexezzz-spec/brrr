@@ -1,31 +1,30 @@
-# Native recompilation backend
+# Native recompilation backends
 
-GamePort Studio pins [GBARecompX](https://github.com/james2doyle/gbarecompx) as a Git submodule at `native/gbarecompx`.
+GamePort Studio pins two GBA-related codebases:
 
-Pinned upstream revision: `f2a1e0ef4ca6f19e964348c7fd9fc1bf96bbc630`.
+- native/gbarecomp: maintained GBARecomp static-recompilation framework. Its CLI analyzes a GBA cartridge and emits ARM/Thumb-derived native C++ shards and a buildable static library project.
+- native/gbarecompx: earlier experimental backend retained for reference and its existing test workflow.
 
-This is a genuine static-recompilation framework for Game Boy Advance ARM/Thumb code, with an Android NativeActivity platform. It is **not a universal ROM converter**. A playable title still needs a game-specific recompilation project, configuration, identity/hash pins, runtime integration and verification against that title. The upstream framework currently documents Final Fantasy Tactics Advance as its reference consumer.
+The current working path is native/gbarecomp, pinned to upstream commit 744f78e208e994a10028643a38cec91f015c8382.
 
-The framework is licensed under PolyForm Noncommercial 1.0.0. Read `native/gbarecompx/LICENSE` before using or redistributing it. This backend is for non-commercial research/personal use under those terms.
+## Build the compiler
 
-## Checkout
+    git submodule update --init --recursive
+    cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
 
-```sh
-git clone --recurse-submodules https://github.com/nodexezzz-spec/brrr.git
-```
+## Generate native C++ from your own GBA image
 
-If already cloned:
+    tools/recompile-gba.sh --rom /private/path/game.gba --output /private/path/game-native
 
-```sh
-git submodule update --init --recursive
-```
+Optional title-specific analysis inputs:
 
-## Validation
+    tools/recompile-gba.sh --rom game.gba --output game-native --config game.toml --symbols symbols.tsv
 
-The `Native backend checks` GitHub Actions workflow configures the upstream framework with its raylib window backend disabled, builds its test targets and runs CTest. This validates the pinned engine source and its recompilation/runtime components; it does not claim that a particular commercial ROM has been ported.
+The tool checks that the compiler exists, calls the upstream CLI, and verifies the generated header, dispatch table, C++ shards and CMake project. ROM-derived output remains local and should not be committed or publicly uploaded without rights.
 
-## Current support boundary
+## Important distinction
 
-- GBA: recompilation framework integrated as a pinned source dependency; no generic one-click game project generator yet.
-- GB/GBC: not supported by GBARecompX; a separate LR35902/Game Boy backend is required.
-- The Android APK currently imports and inspects ROM headers. It does not yet invoke the native backend or emit a playable APK.
+This is real static recompilation: ARM/Thumb cartridge instructions are translated into C++ and compiled as native code. The resulting gbarecomp_game static library is not by itself a complete playable game or Android APK. A game-specific host must connect it to the shared GBA runtime, set up cartridge identity and hardware configuration, then be tested for boot, gameplay, input, audio and saves.
+
+There is no GB/GBC backend here yet. Those consoles use a different CPU and hardware model.
