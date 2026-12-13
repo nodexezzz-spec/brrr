@@ -15,8 +15,8 @@ android {
         applicationId 'com.nodex.gameportstudio'
         minSdk 26
         targetSdk 35
-        versionCode 12
-        versionName '0.12.0'
+        versionCode 13
+        versionName '0.13.0'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
@@ -32,6 +32,11 @@ android {
     }
 }
 
+dependencies {
+    // Pure-Java APK v1/v2/v3 signer used to sign the per-game package locally.
+    implementation 'com.android.tools.build:apksig:8.7.3'
+}
+
 
 // Stage TinyCC's Android headers and ARM64 helper sources before AGP merges
 // assets. CMake configure runs too late for merge*Assets on some AGP versions,
@@ -39,7 +44,9 @@ android {
 def tinyccCommit = '09a037a7d1f8de9fc1aba3baeb37a017132ba1f3'
 def gbRecompiledCommit = '9150f87d82fa98abcb6ea22329170463f9702eb8'
 def tinyccGeneratedAssets = layout.buildDirectory.dir('generated/tinyccAssets')
+def playerTemplateAssets = layout.buildDirectory.dir('generated/playerTemplateAssets')
 android.sourceSets.main.assets.srcDir(tinyccGeneratedAssets)
+android.sourceSets.main.assets.srcDir(playerTemplateAssets)
 
 def stageTinyCCAssets = tasks.register('stageTinyCCAssets') {
     outputs.dir(tinyccGeneratedAssets)
@@ -105,9 +112,42 @@ def stageTinyCCAssets = tasks.register('stageTinyCCAssets') {
     }
 }
 
+// Build an offline SDL2 player APK template and a local signing key. GamePort
+// Studio replaces only libmain.so + the package id, then signs the final APK.
+def stagePlayerTemplate = tasks.register('stagePlayerTemplate') {
+    dependsOn(':player:assembleDebug')
+    outputs.dir(playerTemplateAssets)
+    doLast {
+        def destination = playerTemplateAssets.get().asFile
+        destination.mkdirs()
+        def template = project(':player').layout.buildDirectory.file('outputs/apk/debug/player-debug.apk').get().asFile
+        if (!template.isFile()) throw new GradleException("Missing player APK template: ${template}")
+        copy {
+            from template
+            into destination
+            rename { 'gameport-player-template.apk' }
+        }
+        def signingDir = new File(destination, 'gameport-signing')
+        signingDir.mkdirs()
+        def keyStore = new File(signingDir, 'gameport.keystore')
+        if (!keyStore.exists()) {
+            def keytool = new File(System.getProperty('java.home'), 'bin/keytool')
+            exec {
+                commandLine keytool.absolutePath, '-genkeypair', '-v',
+                    '-keystore', keyStore.absolutePath,
+                    '-storepass', 'gameport-local-signing',
+                    '-alias', 'gameport',
+                    '-keypass', 'gameport-local-signing',
+                    '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
+                    '-dname', 'CN=GamePort Studio Local'
+            }
+        }
+    }
+}
+
 // Make staging a hard prerequisite for every Android variant's asset merge.
 tasks.configureEach { task ->
     if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
-        task.dependsOn(stageTinyCCAssets)
+        task.dependsOn(stageTinyCCAssets, stagePlayerTemplate)
     }
 }
