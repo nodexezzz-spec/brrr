@@ -26,7 +26,7 @@ class MainActivity : Activity() {
     private lateinit var tokenInput: EditText
     private var selectedName = "game.gb"
     private var romBytes: ByteArray? = null
-    private var pendingApk: ByteArray? = null
+    private var pendingApkFile: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +41,7 @@ class MainActivity : Activity() {
             text = "PROBAR COMPILADOR C LOCAL"
             setOnClickListener { runNativeCompilerSmokeTest() }
         }, matchWrap())
-        page.addView(label("SDL2 y el runtime GB ya vienen integrados en la app. El generador de APK del juego sigue en desarrollo.",12f,Color.rgb(184,160,220),false))
+        page.addView(label("Compilación local GB → ARM64 + SDL2. Genera un APK independiente firmado en el dispositivo.",12f,Color.rgb(184,160,220),false))
         page.addView(space(18))
         page.addView(label("1. Selecciona una ROM GB o GBC",17f,Color.WHITE,true))
         page.addView(Button(this).apply { text="SELECCIONAR ROM"; setOnClickListener { openRomPicker() } },matchWrap())
@@ -49,16 +49,16 @@ class MainActivity : Activity() {
         page.addView(space(14))
         page.addView(label("2. Recompilar en el dispositivo",17f,Color.WHITE,true))
         page.addView(Button(this).apply {
-            text = "ANALIZAR ROM + COMPILAR C (EXPERIMENTAL)"
+            text = "CREAR PORT Y GENERAR APK"
             setOnClickListener { runLocalPortPipeline() }
         },matchWrap())
-        page.addView(label("Procesa la ROM en el dispositivo y compila el C generado a objeto ARM64. SDL2 y el runtime GB están enlazados en la app. Aún no produce un APK independiente del juego.",12f,Color.rgb(184,160,220),false))
+        page.addView(label("Recompila el juego, enlaza libmain.so con el runtime SDL2/GB y empaqueta el reproductor como APK independiente.",12f,Color.rgb(184,160,220),false))
         page.addView(space(12))
-        result=label("Selecciona una ROM. La app seguirá la compilación y te pedirá dónde guardar el APK cuando termine.",14f,Color.WHITE,false).apply { setPadding(16,16,16,16); setBackgroundColor(Color.rgb(27,21,39)) }
+        result=label("Selecciona una ROM GB/GBC compatible y pulsa CREAR PORT Y GENERAR APK.",14f,Color.WHITE,false).apply { setPadding(16,16,16,16); setBackgroundColor(Color.rgb(27,21,39)) }
         page.addView(result,matchWrap())
         page.addView(space(18))
-        page.addView(label("Limitación actual",17f,Color.WHITE,true))
-        page.addView(label("Estado: SDL2 + runtime GB + TinyCC incluidos y enlazados en GamePort Studio. La compilación ROM → objeto ARM64 funciona como etapa experimental; aún faltan el enlazador final, la actividad reproductora y el empaquetado/firmado del APK de cada juego.",14f,Color.LTGRAY,false))
+        page.addView(label("Compatibilidad",17f,Color.WHITE,true))
+        page.addView(label("El recompilador GB Recompiled es experimental. No todos los juegos ni todas las ROM funcionarán; el APK generado se firma localmente para instalación manual.",14f,Color.LTGRAY,false))
         page.addView(space(14))
         page.addView(Button(this).apply { text="VER COMPILACIONES"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/nodexezzz-spec/brrr/actions"))) } },matchWrap())
         setContentView(scroll)
@@ -66,7 +66,7 @@ class MainActivity : Activity() {
 
     private external fun runTccSmokeTest(assetManager: AssetManager, filesPath: String): String
 
-    private external fun runGbRecompilerAndCompile(rom: ByteArray, romName: String, filesPath: String, assetManager: AssetManager): String
+    private external fun runGbRecompilerAndCompile(rom: ByteArray, romName: String, filesPath: String, assetManager: AssetManager, nativeLibraryDir: String): String
 
     private fun copyAssetTree(assetPath: String, destination: File) {
         val children = assets.list(assetPath) ?: emptyArray()
@@ -85,11 +85,32 @@ class MainActivity : Activity() {
         Thread {
             val message = try {
                 copyAssetTree("gameport_gbrt/include", File(filesDir, "gameport-gbrt/include"))
-                runGbRecompilerAndCompile(bytes, selectedName, filesDir.absolutePath, assets)
+                runGbRecompilerAndCompile(bytes, selectedName, filesDir.absolutePath, assets, applicationInfo.nativeLibraryDir)
             } catch (e: Throwable) {
                 "ERROR: ${e.message ?: e.javaClass.simpleName}"
             }
-            runOnUiThread { result.text = message }
+            if (message.startsWith("ERROR:") || message.startsWith("ERROR ")) {
+                runOnUiThread { result.text = message }
+            } else {
+                val marker = "PORT_LINKED|"
+                if (!message.contains(marker)) {
+                    runOnUiThread { result.text = message }
+                } else {
+                    val linkedPath = message.substringAfterLast(marker).trim()
+                    val linkedLibrary = File(linkedPath)
+                    val outputApk = File(cacheDir, "GamePort-${selectedName.substringBeforeLast('.', selectedName)}.apk")
+                    val packageId = ApkPortBuilder.build(this, linkedLibrary, bytes, outputApk)
+                    runOnUiThread {
+                        pendingApkFile = outputApk
+                        result.text = "¡APK DEL PORT GENERADO Y FIRMADO!\\nPaquete: $packageId\\nTamaño: ${outputApk.length() / 1024} KB\\nElige dónde guardarlo."
+                        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/vnd.android.package-archive"
+                            putExtra(Intent.EXTRA_TITLE, "${selectedName.substringBeforeLast('.', selectedName)}-port.apk")
+                        }, REQUEST_SAVE_APK)
+                    }
+                }
+            }
         }.start()
     }
 
@@ -120,13 +141,17 @@ class MainActivity : Activity() {
                 romBytes=contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 val bytes=romBytes ?: error("No se pudo leer el archivo")
                 selected.text="$selectedName • ${bytes.size} bytes • ${validateGb(bytes)}"
-                result.text="ROM válida. Pulsa RECOMPILAR ROM + COMPILAR C CON TINYCC."
+                result.text="ROM válida. Pulsa CREAR PORT Y GENERAR APK."
             } catch(e:Exception) { romBytes=null; selected.text=selectedName; result.text="ROM no válida: ${e.message}" }
         } else if(requestCode==REQUEST_SAVE_APK) {
             try {
-                contentResolver.openOutputStream(data.data!!,"w")!!.use { it.write(pendingApk ?: error("APK no disponible")) }
-                pendingApk=null
-                result.text="APK guardado. Ya puedes abrirlo desde Archivos. Android puede pedir autorización para instalar apps desde esta fuente."
+                contentResolver.openOutputStream(data.data!!,"w")!!.use { output ->
+                    val apk = pendingApkFile ?: error("APK no disponible")
+                    apk.inputStream().use { it.copyTo(output) }
+                }
+                pendingApkFile?.delete()
+                pendingApkFile=null
+                result.text="APK guardado. Instálalo desde Archivos; Android puede pedir autorización para instalar apps desde esta fuente."
             } catch(e:Exception) { result.text="No se pudo guardar el APK: ${e.message}" }
         }
     }
