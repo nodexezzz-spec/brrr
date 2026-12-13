@@ -1,30 +1,32 @@
 # Native recompilation backends
 
-GamePort Studio pins two GBA-related codebases:
+GamePort Studio uses the maintained GBARecomp framework and its shared Android UI dependency:
 
-- native/gbarecomp: maintained GBARecomp static-recompilation framework. Its CLI analyzes a GBA cartridge and emits ARM/Thumb-derived native C++ shards and a buildable static library project.
-- native/gbarecompx: earlier experimental backend retained for reference and its existing test workflow.
+- `native/gbarecomp`: pinned at upstream commit `8f01eb65fae062a9f0f6cff0e3088edcf16d2195`. It recompiles GBA ARM/Thumb cartridge code into native C++ and supplies the shared GBA hardware runtime plus SDL-based Android host.
+- `native/recomp-ui`: pinned at `8e64092ddb793be4e8ae3777a733c57e7053af90`; shared launcher UI required by the runtime.
 
-The current working path is native/gbarecomp, pinned to upstream commit 744f78e208e994a10028643a38cec91f015c8382.
+The first title-specific integration lives in `ports/rkanoid`; see its README and the `Build @rkanoid native Android port` GitHub Actions workflow.
 
 ## Build the compiler
 
-    git submodule update --init --recursive
-    cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-    cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
+```sh
+git submodule update --init --recursive
+cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
+```
 
-## Generate native C++ from your own GBA image
+## Generate and compile native C++ from a GBA image
 
-    tools/recompile-gba.sh --rom /private/path/game.gba --output /private/path/game-native
+```sh
+tools/build-native-port.sh --rom /private/path/game.gba --output /private/path/game-native
+```
 
 Optional title-specific analysis inputs:
 
-    tools/recompile-gba.sh --rom game.gba --output game-native --config game.toml --symbols symbols.tsv
+```sh
+tools/build-native-port.sh --rom game.gba --output game-native --config game.toml --symbols symbols.tsv
+```
 
-The tool checks that the compiler exists, calls the upstream CLI, and verifies the generated header, dispatch table, C++ shards and CMake project. ROM-derived output remains local and should not be committed or publicly uploaded without rights.
+The generated `gbarecomp_game` static library is native cartridge code, not by itself a complete playable game. A game-specific host must connect it to the shared runtime and supply the matching ROM identity and cartridge configuration.
 
-## Important distinction
-
-This is real static recompilation: ARM/Thumb cartridge instructions are translated into C++ and compiled as native code. The resulting gbarecomp_game static library is not by itself a complete playable game or Android APK. A game-specific host must connect it to the shared GBA runtime, set up cartridge identity and hardware configuration, then be tested for boot, gameplay, input, audio and saves.
-
-There is no GB/GBC backend here yet. Those consoles use a different CPU and hardware model.
+GB and GBC are not supported by this backend. They require a separate native LR35902 recompilation/runtime project.
