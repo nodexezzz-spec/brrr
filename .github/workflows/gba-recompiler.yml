@@ -37,6 +37,8 @@ jobs:
         run: |
           bash -n tools/recompile-gba.sh
           tools/recompile-gba.sh --help
+          bash -n tools/build-native-port.sh
+          tools/build-native-port.sh --help
       - name: Upload native compiler
         uses: actions/upload-artifact@v4
         with:
