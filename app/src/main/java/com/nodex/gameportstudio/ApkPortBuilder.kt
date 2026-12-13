@@ -144,6 +144,7 @@ internal object ApkPortBuilder {
         val certificate = keyStore.getCertificate(KEY_ALIAS) as? X509Certificate
             ?: error("No se encontró el certificado del Android Keystore.")
         val signer = ApkSigner.SignerConfig.Builder("GamePort", privateKey, listOf(certificate)).build()
+        if (output.exists()) output.delete()
         ApkSigner.Builder(listOf(signer))
             .setInputApk(unsigned)
             .setOutputApk(output)
@@ -154,7 +155,6 @@ internal object ApkPortBuilder {
             .build()
             .sign()
 
-        if (output.exists()) output.delete()
         val verification = ApkVerifier.Builder(output).build().verify()
         require(verification.isVerified) {
             "Android no aceptaría el APK firmado: " + verification.errors.joinToString("; ")
