@@ -95,7 +95,7 @@ private object RomInspector {
         val gbaTitle = ascii(header, 0xA0, 12)
         val gbaCode = ascii(header, 0xAC, 4)
         val gbTitle = ascii(header, 0x134, 16)
-        val gbaComplement = ((-header.copyOfRange(0xA0, 0xBD).sumOf { it.toInt() and 0xFF } - 0x19) and 0xFF)\n        val looksGba = gbaCode.length == 4 && gbaCode.all { it.isLetterOrDigit() } && gbaCode.any { it.isLetter() } && (header[0xB2].toInt() and 0xFF) == gbaComplement
+        val gbaComplement = ((-header.copyOfRange(0xA0, 0xBD).sumOf { it.toInt() and 0xFF } - 0x19) and 0xFF)\n        val looksGba = gbaCode.length == 4 && gbaCode.all { it.isLetterOrDigit() } && gbaCode.any { it.isLetter() } && (header[0xBD].toInt() and 0xFF) == gbaComplement
         val looksGb = (header[0x104].toInt() and 0xFF) == 0xCE && (header[0x105].toInt() and 0xFF) == 0xED && (header[0x106].toInt() and 0xFF) == 0x66
         return when {
             looksGba -> "Formato detectado: Game Boy Advance\nTítulo: ${gbaTitle.ifBlank { "Desconocido" }}\nCódigo: $gbaCode\n\nCabecera GBA válida (incluido el complemento). El backend puede generar código C++ y una biblioteca nativa para esta ROM; para un APK jugable aún hace falta integrar un host Android compatible con el juego."
