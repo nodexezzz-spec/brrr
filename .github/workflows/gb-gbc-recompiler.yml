@@ -33,7 +33,11 @@ jobs:
         run: cmake --build "$RUNNER_TEMP/gb-recompiled/build" --parallel 2
       - name: Run upstream regression suite
         run: ctest --test-dir "$RUNNER_TEMP/gb-recompiled/build" --output-on-failure --parallel 2
-      - name: Validate GamePort Android build entry point
+      - name: Validate all-console ROM build entry points
         run: |
+          bash -n tools/build-native-rom.sh
           bash -n tools/build-gb-android-port.sh
+          bash -n tools/recompile-gba.sh
+          bash tools/build-native-rom.sh --help
           bash tools/build-gb-android-port.sh --help
+          bash tools/recompile-gba.sh --help
