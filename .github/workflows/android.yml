@@ -26,20 +26,17 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: GamePort-Studio-debug
+          name: GamePort-Studio-0.8.0
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Publish APK in repository
-        run: |
-          mkdir -p releases
-          cp app/build/outputs/apk/debug/*.apk releases/GamePort-Studio-0.8.0.apk
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add releases/GamePort-Studio-0.8.0.apk
-          if git diff --cached --quiet; then
-            echo "APK already up to date"
-          else
-            git commit -m "Publish Publish GamePort Studio 0.8.0 APK"
-            git push
-            fi
+      - name: Publish APK as a GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gameport-studio-0.8.0-build-${{ github.run_number }}
+          name: GamePort Studio 0.8.0 (build ${{ github.run_number }})
+          body: |
+            GamePort Studio 0.8.0 Android APK.
+            Includes the in-app Game Boy / Game Boy Color native port build request flow.
+          files: app/build/outputs/apk/debug/*.apk
+          fail_on_unmatched_files: true
