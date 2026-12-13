@@ -24,9 +24,9 @@ class MainActivity : Activity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 28, 24, 24); setBackgroundColor(Color.rgb(10, 8, 18)) }
         val scroll = ScrollView(this).apply { addView(page) }
         page.addView(label("GAMEPORT STUDIO", 27f, Color.WHITE, true))
-        page.addView(label("Native port builder • GBA / GB / GBC analysis", 14f, Color.rgb(184, 160, 220), false))
+        page.addView(label("Native port builder • GB / GBC / GBA", 14f, Color.rgb(184, 160, 220), false))
         page.addView(space(22))
-        page.addView(label("Importa una ROM para identificar su consola y leer sus datos básicos. GB y GBC ya tienen un backend de recompilación estática que genera proyectos Android nativos mediante la herramienta de compilación del repositorio. GBA utiliza su backend ARM/Thumb y necesita integración específica por juego. Esta app todavía analiza ROMs; la generación del APK se ejecuta con los scripts del proyecto.", 15f, Color.LTGRAY, false))
+        page.addView(label("Importa una ROM de GB, GBC o GBA. El proyecto selecciona el backend por la cabecera interna, no por el nombre del juego ni la extensión. GB/GBC pueden generar un APK recompilado; GBA genera código y una biblioteca nativa, pero aún necesita un host Android adaptado al juego. Esta app analiza ROMs; la compilación se ejecuta con los scripts del repositorio.", 15f, Color.LTGRAY, false))
         page.addView(space(18))
         page.addView(Button(this).apply { text = "SELECCIONAR ROM"; setOnClickListener { openRomPicker() } }, matchWrap())
         selected = label("Ningún archivo seleccionado", 14f, Color.LTGRAY, false)
@@ -44,14 +44,14 @@ class MainActivity : Activity() {
         }, matchWrap())
         page.addView(space(10))
         page.addView(Button(this).apply {
-            text = "GENERAR APK NATIVO GB / GBC"
+            text = "COMPATIBILIDAD Y COMPILACIÓN DE ROMS"
             setOnClickListener {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nodexezzz-spec/brrr/blob/main/docs/GB_GBC_ANDROID.md")))
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nodexezzz-spec/brrr/blob/main/docs/ROM_COMPATIBILITY.md")))
             }
         }, matchWrap())
         page.addView(space(20))
         page.addView(label("ESTADO DEL PROYECTO", 17f, Color.WHITE, true))
-        page.addView(label("• GB / GBC: backend LR35902 de recompilación estática integrado; genera proyectos Android con un script local.\n• GBA: recompilador ARM/Thumb y primer port nativo específico en desarrollo.\n• La app Android aún no convierte ROMs por sí sola.\n• Compatibilidad experimental: cada juego debe compilarse y probarse por separado.", 14f, Color.LTGRAY, false))
+        page.addView(label("• GB / GBC: backend de recompilación estática; genera APK mediante script local.\n• GBA: recompilador ARM/Thumb; genera biblioteca nativa, falta host Android genérico.\n• Selector automático por cabecera; sin lista cerrada de títulos ni requisito de extensión.\n• No se garantiza que todos los juegos funcionen: hardware especial y compatibilidad deben probarse.", 14f, Color.LTGRAY, false))
         setContentView(scroll)
     }
 
@@ -95,11 +95,11 @@ private object RomInspector {
         val gbaTitle = ascii(header, 0xA0, 12)
         val gbaCode = ascii(header, 0xAC, 4)
         val gbTitle = ascii(header, 0x134, 16)
-        val looksGba = gbaCode.length == 4 && gbaCode.all { it.isLetterOrDigit() } && gbaCode.any { it.isLetter() }
+        val gbaComplement = ((-header.copyOfRange(0xA0, 0xBD).sumOf { it.toInt() and 0xFF } - 0x19) and 0xFF)\n        val looksGba = gbaCode.length == 4 && gbaCode.all { it.isLetterOrDigit() } && gbaCode.any { it.isLetter() } && (header[0xB2].toInt() and 0xFF) == gbaComplement
         val looksGb = (header[0x104].toInt() and 0xFF) == 0xCE && (header[0x105].toInt() and 0xFF) == 0xED && (header[0x106].toInt() and 0xFF) == 0x66
         return when {
-            looksGba -> "Formato detectado: Game Boy Advance\nTítulo: ${gbaTitle.ifBlank { "Desconocido" }}\nCódigo: $gbaCode\n\nCabecera reconocida. Para crear un port nativo hace falta un proyecto de recompilación específico para esta versión del juego."
-            looksGb -> { val flag = header[0x143].toInt() and 0xFF; val platform = if (flag == 0x80 || flag == 0xC0) "Game Boy Color" else "Game Boy"; "Formato detectado: $platform\nTítulo: ${gbTitle.ifBlank { "Desconocido" }}\n\nBackend GB/GBC disponible: usa tools/build-gb-android-port.sh con esta ROM local para generar el proyecto Android. La app solo analiza el archivo; no lo sube a ningún servidor." }
+            looksGba -> "Formato detectado: Game Boy Advance\nTítulo: ${gbaTitle.ifBlank { "Desconocido" }}\nCódigo: $gbaCode\n\nCabecera GBA válida (incluido el complemento). El backend puede generar código C++ y una biblioteca nativa para esta ROM; para un APK jugable aún hace falta integrar un host Android compatible con el juego."
+            looksGb -> { val flag = header[0x143].toInt() and 0xFF; val platform = if (flag == 0x80 || flag == 0xC0) "Game Boy Color" else "Game Boy"; "Formato detectado: $platform\nTítulo: ${gbTitle.ifBlank { "Desconocido" }}\n\nCabecera GB/GBC reconocida. Usa tools/build-native-rom.sh para seleccionar el backend automáticamente y generar el proyecto Android. La app solo analiza el archivo; no lo sube a ningún servidor." }
             else -> "No se reconoce una cabecera GB/GBC/GBA estándar. Comprueba que el archivo no esté comprimido ni dañado."
         }
     }
