@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <cctype>
 #include <exception>
+#include <elf.h>
+#include <cstring>
 
 namespace fs = std::filesystem;
 
@@ -104,10 +106,10 @@ Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_nodex_gameportstudio_MainActivity_runGbRecompilerAndCompile(
         JNIEnv* env, jobject, jbyteArray romArray, jstring romName, jstring filesPath,
-        jobject assetManager) {
+        jobject assetManager, jstring nativeLibDir) {
     clearErrors();
     try {
-        if (!romArray || !romName || !filesPath || !assetManager)
+        if (!romArray || !romName || !filesPath || !assetManager || !nativeLibDir)
             return toJava(env, "ERROR: Faltan datos de la ROM o del almacenamiento.");
         const jsize length = env->GetArrayLength(romArray);
         if (length < 0x150) return toJava(env, "ERROR: ROM demasiado pequeña.");
@@ -117,15 +119,19 @@ Java_com_nodex_gameportstudio_MainActivity_runGbRecompilerAndCompile(
 
         const char* nameChars = env->GetStringUTFChars(romName, nullptr);
         const char* pathChars = env->GetStringUTFChars(filesPath, nullptr);
-        if (!nameChars || !pathChars) {
+        const char* libChars = env->GetStringUTFChars(nativeLibDir, nullptr);
+        if (!nameChars || !pathChars || !libChars) {
             if (nameChars) env->ReleaseStringUTFChars(romName, nameChars);
             if (pathChars) env->ReleaseStringUTFChars(filesPath, pathChars);
+            if (libChars) env->ReleaseStringUTFChars(nativeLibDir, libChars);
             return toJava(env, "ERROR: No se pudieron leer los datos de ruta.");
         }
         const std::string name(nameChars);
         const fs::path base(pathChars);
+        const fs::path nativeLibraries(libChars);
         env->ReleaseStringUTFChars(romName, nameChars);
         env->ReleaseStringUTFChars(filesPath, pathChars);
+        env->ReleaseStringUTFChars(nativeLibDir, libChars);
 
         AAssetManager* manager = AAssetManager_fromJava(env, assetManager);
         if (!manager) return toJava(env, "ERROR: AssetManager no disponible.");
@@ -162,7 +168,7 @@ Java_com_nodex_gameportstudio_MainActivity_runGbRecompilerAndCompile(
         generatorOptions.output_prefix = prefix;
         generatorOptions.output_dir = outputDir.string();
         generatorOptions.emit_comments = false;
-        generatorOptions.emit_main_entry_point = false;
+        generatorOptions.emit_main_entry_point = true;
         generatorOptions.emit_cmake = false;
         generatorOptions.parallel_codegen_jobs = 1;
 
@@ -182,11 +188,19 @@ Java_com_nodex_gameportstudio_MainActivity_runGbRecompilerAndCompile(
             failure = "TinyCC no pudo añadir las cabeceras del runtime GB.";
         if (failure.empty() && tcc_add_include_path(state, outputDir.c_str()) < 0)
             failure = "TinyCC no pudo añadir la carpeta de código generado.";
-        if (failure.empty() && tcc_set_output_type(state, TCC_OUTPUT_OBJ) < 0)
-            failure = "TinyCC no pudo seleccionar salida objeto.";
+        if (failure.empty() && tcc_set_output_type(state, TCC_OUTPUT_DLL) < 0)
+            failure = "TinyCC no pudo seleccionar salida de biblioteca compartida.";
+        if (failure.empty()) {
+            tcc_define_symbol(state, "main", "SDL_main");
+            if (tcc_add_library_path(state, nativeLibraries.c_str()) < 0)
+                failure = "TinyCC no pudo añadir la carpeta de bibliotecas Android.";
+        }
+        if (failure.empty() && tcc_add_library(state, "gameport-native") < 0)
+            failure = "TinyCC no pudo enlazar el runtime GamePort/GBRT: " + errors();
 
         std::vector<std::string> sourceFiles;
         if (!generated.source_file.empty()) sourceFiles.push_back(generated.source_file);
+        if (!generated.main_file.empty()) sourceFiles.push_back(generated.main_file);
         if (!generated.rom_data_file.empty()) sourceFiles.push_back(generated.rom_data_file);
         for (const auto& extra : generated.extra_files)
             if (extra.is_source) sourceFiles.push_back(extra.filename);
@@ -206,14 +220,20 @@ Java_com_nodex_gameportstudio_MainActivity_runGbRecompilerAndCompile(
             ++compiledFiles;
         }
 
-        const fs::path objectPath = outputDir / (prefix + "_gameport.o");
+        const fs::path objectPath = outputDir / "libmain.so";
         if (failure.empty() && tcc_output_file(state, objectPath.c_str()) < 0)
-            failure = "TinyCC no pudo escribir el objeto ARM64. " + errors();
+            failure = "TinyCC no pudo enlazar libmain.so con el runtime Android. " + errors();
         tcc_delete(state);
 
         if (!failure.empty()) return toJava(env, "ERROR compilando el C del juego: " + failure);
-        if (!fs::is_regular_file(objectPath) || fs::file_size(objectPath) == 0)
-            return toJava(env, "ERROR: TinyCC terminó sin generar un objeto válido.");
+        if (!fs::is_regular_file(objectPath) || fs::file_size(objectPath) < 4096)
+            return toJava(env, "ERROR: TinyCC no generó una biblioteca compartida válida.");
+        std::ifstream elfFile(objectPath, std::ios::binary);
+        Elf64_Ehdr elfHeader{};
+        elfFile.read(reinterpret_cast<char*>(&elfHeader), sizeof(elfHeader));
+        if (!elfFile || std::memcmp(elfHeader.e_ident, ELFMAG, SELFMAG) != 0 ||
+            elfHeader.e_ident[EI_CLASS] != ELFCLASS64 || elfHeader.e_machine != EM_AARCH64 || elfHeader.e_type != ET_DYN)
+            return toJava(env, "ERROR: TinyCC produjo un archivo que no es una biblioteca ELF ARM64 compartida.");
 
         return toJava(env,
             "RECOMPILACIÓN Y COMPILACIÓN C COMPLETADAS\n"
@@ -222,8 +242,8 @@ Java_com_nodex_gameportstudio_MainActivity_runGbRecompilerAndCompile(
             "Funciones detectadas: " + std::to_string(analysis.stats.total_functions) + "\n"
             "Bloques IR: " + std::to_string(program.blocks.size()) + "\n"
             "Archivos C compilados: " + std::to_string(compiledFiles) + "\n"
-            "Objeto ARM64: " + objectPath.string() + "\n\n"
-            "Esto confirma ROM → GB Recompiled → C → TinyCC. Aún no enlaza el runtime SDL2 ni crea el APK instalable del juego.");
+            "Biblioteca ARM64 enlazada: " + objectPath.string() + "\n\n"
+            "PORT_LINKED|" + objectPath.string());
     } catch (const std::exception& e) {
         return toJava(env, std::string("ERROR nativo: ") + e.what());
     } catch (...) {
