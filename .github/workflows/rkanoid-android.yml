@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -93,6 +93,25 @@ jobs:
             -PgbaCmakeVersion=$GBA_CMAKE_VERSION \
             -PgbaAbis=arm64-v8a \
             -PgbaNativeJobs=2
+
+
+      - name: Publish APK in repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p releases
+          APK="$(find ports/rkanoid/android/app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          install -m 0644 "$APK" releases/RKanoid-Native-Android-ARM64.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/RKanoid-Native-Android-ARM64.apk
+          if git diff --cached --quiet; then
+            echo "APK already up to date"
+          else
+            git commit -m "Publish RKanoid native Android APK"
+            git push
+          fi
 
       - name: Upload @rkanoid native APK
         uses: actions/upload-artifact@v4
