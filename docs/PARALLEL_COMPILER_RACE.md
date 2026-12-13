@@ -2,38 +2,30 @@
 
 Branch: `parallel-compiler-race`
 
-## Intended behavior
-The engine race coordinator starts all installed compiler backends concurrently. Candidate display/registration order is Clang/LLVM, Zig, GCC, cproc, then TinyCC as the final fallback (all available candidates still race concurrently). A backend wins only after its output passes the supplied artifact validator. Failed or invalid outputs cannot win; once a valid artifact wins, remaining tasks are cancelled and reported as race losers.
+## Native port build route
 
-## Candidate backends
-1. Clang/LLVM
-2. Zig
-3. GCC
-4. cproc
-5. TinyCC (último recurso)
+The production JNI route in `app/src/main/cpp/native-lib.cpp` now generates the GB Recompiled C sources once, then checks for installed Android-hosted compiler executables and launches Clang, Zig and GCC concurrently. Each candidate writes to its own output directory. The first process that exits successfully and produces an ELF64 little-endian ET_DYN AArch64 shared library wins; remaining processes are stopped.
 
-## Important implementation boundary
-This commit adds the compiler-race orchestration contract, not five compiler distributions. The current Android APK contains TinyCC only. Clang, Zig, GCC and cproc are reported as unavailable until Android ARM64-hosted compiler binaries/libraries, their matching Android sysroot/linker setup, and executable smoke tests are bundled. NDK's normal Linux-host clang binary cannot simply be copied into an Android APK and run on the phone.
+If no external candidate is installed or all external builds fail validation, the integrated TinyCC JNI compiler is invoked as the final fallback. The build result reports the winning compiler. This replaces the previous unconditional TinyCC compilation path.
 
-The existing production GB recompiler still calls TinyCC directly. It must not be switched to the race until each backend has a real Android ARM64 implementation and passes a compile + shared-link + ELF validation test. This avoids presenting placeholder commands or five copies of TinyCC as five independent compilers.
+## Optional compiler locations
 
-## Required backend acceptance test
-Each backend must compile the same small C fixture to an Android ARM64 `.so`, link against the same GamePort/SDL2 runtime contract, pass ELF64 little-endian ET_DYN EM_AARCH64 validation, and be load-tested in the isolated process. Only then should it be enabled in the race.
+The app looks for real executables in its private files directory:
 
-
-## External process backend implementation (new)
-`ExternalCompilerBackend.kt` now contains actual process launchers for Clang, Zig, GCC and cproc. They use separate output directories, compile the same source list, enforce a timeout/cancellation check, collect compiler output, and reject results unless the file is ELF64 little-endian ET_DYN for AArch64. They do not silently substitute one compiler for another.
-
-Expected app-private executable locations:
 - `filesDir/toolchains/clang/bin/clang`
 - `filesDir/toolchains/zig/zig`
-- `filesDir/toolchains/gcc/bin/aarch64-linux-android-gcc`
-- `filesDir/toolchains/cproc/bin/cproc`
+- `filesDir/toolchains/gcc/bin/aarch64-unknown-linux-android-gcc`
 
-**Still not complete:** those binaries are not packaged/downloaded by this commit, and this process-backend factory is not yet connected to the native ROM code-generation path. TinyCC remains the existing JNI backend and has not yet been adapted as the fifth concurrent participant. Until those integration steps and device smoke tests pass, the app must report the missing backends as unavailable rather than claim five-way compilation.
+Clang receives `--target=aarch64-linux-android26`; Zig receives `zig cc -target aarch64-linux-android26`. GCC is expected to be an Android AArch64 cross compiler whose sysroot and linker are configured by its distribution.
 
+**Important:** this change wires the native build route to those executable locations, but it does not yet download or bundle the large Android-hosted toolchains. On a clean install those candidates will be unavailable and TinyCC will be used. The Android NDK's ordinary Linux-host compiler binary cannot simply be copied into the APK and executed on the phone.
 
-## Verified blocker: cproc cannot be a shared-library winner
-The upstream cproc documentation explicitly lists position-independent code generation (shared libraries/modules/PIEs) as not implemented. Since the GamePort result must be an Android ARM64 shared object, cproc is deliberately excluded from the available backend factory rather than allowed to produce an invalid artifact. It remains listed in the requested lineup as blocked, not as a functioning compiler. See the upstream cproc README: https://github.com/michaelforney/cproc#whats-missing.
+## cproc
 
-The external command adapters now use Android target arguments for Clang and Zig, define `main=SDL_main`, and point GCC at the Android-hosted `aarch64-unknown-linux-android-gcc` executable name. The app still needs actual toolchain installation/packaging, and the production native recompiler is still TinyCC-only.
+cproc has been removed from the active race. Its upstream documentation says position-independent code generation for shared libraries/modules/PIEs is not implemented, so it cannot produce the required Android `.so`. It must not be presented as a functioning candidate until that limitation is fixed upstream or replaced by a PIC-capable backend.
+
+## Validation boundary
+
+The JNI route validates ELF magic, 64-bit class, little-endian encoding, ET_DYN and EM_AARCH64 before packaging. This is necessary but not sufficient: each external toolchain still needs an Android device smoke test that loads the generated library and resolves its runtime dependencies. The APK packaging/signing test is separate from a real game-port test.
+
+CI compiles the Android app and native JNI code. A successful CI build does not prove that optional external toolchains are installed on a user's phone or that every ROM can be recompiled.
