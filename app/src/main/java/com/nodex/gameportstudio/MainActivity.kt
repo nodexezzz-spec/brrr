@@ -5,18 +5,15 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.*
 import android.text.InputType
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.ByteArrayOutputStream
+import java.time.Instant
 import java.util.zip.GZIPOutputStream
 import android.util.Base64
 
@@ -24,132 +21,173 @@ class MainActivity : Activity() {
     private lateinit var result: TextView
     private lateinit var selected: TextView
     private lateinit var tokenInput: EditText
-    private var selectedUri: Uri? = null
     private var selectedName = "game.gb"
     private var romBytes: ByteArray? = null
+    private var pendingApk: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(10, 8, 18)
-        window.navigationBarColor = Color.rgb(10, 8, 18)
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 28, 24, 24); setBackgroundColor(Color.rgb(10, 8, 18)) }
+        window.statusBarColor = Color.rgb(10,8,18)
+        window.navigationBarColor = Color.rgb(10,8,18)
+        val page = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,28,24,24); setBackgroundColor(Color.rgb(10,8,18)) }
         val scroll = ScrollView(this).apply { addView(page) }
-        page.addView(label("GAMEPORT STUDIO", 27f, Color.WHITE, true))
-        page.addView(label("Creador de ports nativos • Game Boy", 14f, Color.rgb(184, 160, 220), false))
+        page.addView(label("GAMEPORT STUDIO",27f,Color.WHITE,true))
+        page.addView(label("Creador de ports nativos • Game Boy / Color",14f,Color.rgb(184,160,220),false))
         page.addView(space(18))
-        page.addView(label("1. Selecciona una ROM GB o GBC", 17f, Color.WHITE, true))
-        page.addView(Button(this).apply { text = "SELECCIONAR ROM"; setOnClickListener { openRomPicker() } }, matchWrap())
-        selected = label("Ningún archivo seleccionado", 14f, Color.LTGRAY, false)
-        page.addView(selected)
+        page.addView(label("1. Selecciona una ROM GB o GBC",17f,Color.WHITE,true))
+        page.addView(Button(this).apply { text="SELECCIONAR ROM"; setOnClickListener { openRomPicker() } },matchWrap())
+        selected=label("Ningún archivo seleccionado",14f,Color.LTGRAY,false); page.addView(selected)
         page.addView(space(14))
-        page.addView(label("2. Token de GitHub", 17f, Color.WHITE, true))
-        page.addView(label("Necesita permiso Issues: Read and write en nodexezzz-spec/brrr. Se usa solo para enviar la solicitud y no se guarda.", 13f, Color.LTGRAY, false))
-        tokenInput = EditText(this).apply {
-            hint = "ghp_… / github_pat_…"
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        page.addView(tokenInput, matchWrap())
+        page.addView(label("2. Acceso temporal a GitHub",17f,Color.WHITE,true))
+        page.addView(label("Esta versión intermedia sigue necesitando un token para el repositorio privado. No se guarda. Revoca cualquier token que hayas compartido en chats y crea uno nuevo.",13f,Color.LTGRAY,false))
+        tokenInput=EditText(this).apply { hint="Token de GitHub (no se guarda)"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true) }
+        page.addView(tokenInput,matchWrap())
         page.addView(space(12))
-        page.addView(Button(this).apply {
-            text = "CREAR APK DEL JUEGO"
-            setOnClickListener { submitPortBuild() }
-        }, matchWrap())
+        page.addView(Button(this).apply { text="CREAR PORT Y DESCARGAR APK"; setOnClickListener { submitPortBuild() } },matchWrap())
         page.addView(space(12))
-        result = label("Selecciona una ROM y envía la solicitud. GitHub compilará un APK nativo específico para ese juego.", 14f, Color.WHITE, false).apply { setPadding(16, 16, 16, 16); setBackgroundColor(Color.rgb(27, 21, 39)) }
-        page.addView(result, matchWrap())
+        result=label("Selecciona una ROM. La app seguirá la compilación y te pedirá dónde guardar el APK cuando termine.",14f,Color.WHITE,false).apply { setPadding(16,16,16,16); setBackgroundColor(Color.rgb(27,21,39)) }
+        page.addView(result,matchWrap())
         page.addView(space(18))
-        page.addView(label("Cómo funciona", 17f, Color.WHITE, true))
-        page.addView(label("La app comprueba la cabecera GB/GBC, comprime la ROM y envía una solicitud al repositorio privado. GitHub Actions ejecuta el recompilador nativo y, si la compilación pasa las verificaciones, publica el APK en Releases. No es un emulador. La compatibilidad depende del juego y del hardware que use.", 14f, Color.LTGRAY, false))
+        page.addView(label("Limitación actual",17f,Color.WHITE,true))
+        page.addView(label("La compilación todavía se ejecuta en GitHub Actions. Esta versión automatiza el seguimiento y la descarga, pero aún no compila localmente ni funciona sin GitHub/token. El recompilador GB/GBC es experimental.",14f,Color.LTGRAY,false))
         page.addView(space(14))
-        page.addView(Button(this).apply {
-            text = "VER COMPILACIONES"
-            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nodexezzz-spec/brrr/actions"))) }
-        }, matchWrap())
+        page.addView(Button(this).apply { text="VER COMPILACIONES"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/nodexezzz-spec/brrr/actions"))) } },matchWrap())
         setContentView(scroll)
     }
 
     private fun openRomPicker() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
-        startActivityForResult(intent, REQUEST_ROM)
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*" },REQUEST_ROM)
     }
 
     @Deprecated("Legacy result API")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_ROM && resultCode == Activity.RESULT_OK) {
-            selectedUri = data?.data
-            selectedName = selectedUri?.lastPathSegment?.substringAfterLast('/') ?: "game.gb"
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(resultCode!=RESULT_OK || data?.data==null) return
+        if(requestCode==REQUEST_ROM) {
+            val uri=data.data!!
+            selectedName=try { contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "game.gb" } catch(_:Exception) { "game.gb" }
             try {
-                romBytes = selectedUri?.let { contentResolver.openInputStream(it)?.use { stream -> stream.readBytes() } }
-                val bytes = romBytes ?: error("No se pudo leer el archivo")
-                val info = validateGb(bytes)
-                selected.text = "$selectedName • ${bytes.size} bytes • $info"
-                result.text = "ROM válida. Introduce tu token de GitHub y pulsa CREAR APK DEL JUEGO."
-            } catch (e: Exception) {
-                romBytes = null
-                selected.text = selectedName
-                result.text = "ROM no válida: ${e.message ?: "error"}"
-            }
+                romBytes=contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val bytes=romBytes ?: error("No se pudo leer el archivo")
+                selected.text="$selectedName • ${bytes.size} bytes • ${validateGb(bytes)}"
+                result.text="ROM válida. Pulsa CREAR PORT Y DESCARGAR APK."
+            } catch(e:Exception) { romBytes=null; selected.text=selectedName; result.text="ROM no válida: ${e.message}" }
+        } else if(requestCode==REQUEST_SAVE_APK) {
+            try {
+                contentResolver.openOutputStream(data.data!!,"w")!!.use { it.write(pendingApk ?: error("APK no disponible")) }
+                pendingApk=null
+                result.text="APK guardado. Ya puedes abrirlo desde Archivos. Android puede pedir autorización para instalar apps desde esta fuente."
+            } catch(e:Exception) { result.text="No se pudo guardar el APK: ${e.message}" }
         }
     }
 
-    private fun validateGb(data: ByteArray): String {
-        require(data.size >= 0x150) { "archivo demasiado pequeño" }
-        require(data[0x104] == 0xCE.toByte() && data[0x105] == 0xED.toByte() && data[0x106] == 0x66.toByte()) { "no parece una ROM GB/GBC sin comprimir" }
-        var checksum = 0
-        for (i in 0x134 until 0x14D) checksum = (checksum - (data[i].toInt() and 0xFF) - 1) and 0xFF
-        require(checksum == (data[0x14D].toInt() and 0xFF)) { "checksum de cabecera incorrecto" }
-        val cgb = data[0x143].toInt() and 0xFF
-        return if (cgb == 0x80 || cgb == 0xC0) "Game Boy Color" else "Game Boy"
+    private fun validateGb(b:ByteArray):String {
+        require(b.size>=0x150) { "archivo demasiado pequeño" }
+        require(b[0x104]==0xCE.toByte() && b[0x105]==0xED.toByte() && b[0x106]==0x66.toByte()) { "no parece una ROM GB/GBC sin comprimir" }
+        var sum=0; for(i in 0x134 until 0x14D) sum=(sum-(b[i].toInt() and 255)-1) and 255
+        require(sum==(b[0x14D].toInt() and 255)) { "checksum de cabecera incorrecto" }
+        val cgb=b[0x143].toInt() and 255
+        return if(cgb==0x80 || cgb==0xC0) "Game Boy Color" else "Game Boy"
+    }
+
+    private fun api(url:String,token:String,accept:String="application/vnd.github+json"):HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod="GET"; connectTimeout=20000; readTimeout=30000; instanceFollowRedirects=false
+            setRequestProperty("Accept",accept); setRequestProperty("Authorization","Bearer $token")
+            setRequestProperty("X-GitHub-Api-Version","2022-11-28"); setRequestProperty("User-Agent","GamePort-Studio-Android")
+        }
+
+    private fun json(url:String,token:String):JSONObject {
+        val c=api(url,token); val status=c.responseCode
+        val body=(if(status in 200..299)c.inputStream else c.errorStream)?.bufferedReader()?.use{it.readText()} ?: ""
+        c.disconnect()
+        if(status !in 200..299) throw IllegalStateException("GitHub API HTTP $status: ${runCatching{JSONObject(body).optString("message")}.getOrDefault(body.take(160))}")
+        return JSONObject(body)
+    }
+
+    private fun fetchApk(assetUrl:String,token:String):ByteArray {
+        val c=api(assetUrl,token,"application/octet-stream"); val status=c.responseCode
+        if(status==200) return c.inputStream.use{it.readBytes()}.also{c.disconnect()}
+        val location=c.getHeaderField("Location"); c.disconnect()
+        require(status in listOf(301,302,303,307,308) && !location.isNullOrBlank()) { "GitHub no pudo descargar el APK (HTTP $status)." }
+        val signed=URL(location).openConnection() as HttpURLConnection
+        signed.connectTimeout=20000; signed.readTimeout=120000
+        val finalStatus=signed.responseCode
+        require(finalStatus in 200..299) { signed.disconnect(); "La descarga falló (HTTP $finalStatus)." }
+        return signed.inputStream.use{it.readBytes()}.also{signed.disconnect()}
     }
 
     private fun submitPortBuild() {
-        val rom = romBytes ?: run { result.text = "Primero selecciona una ROM GB/GBC válida."; return }
-        val token = tokenInput.text.toString().trim()
-        if (token.isBlank()) { result.text = "Introduce un token de GitHub con permiso Issues: write para el repositorio privado."; return }
-        result.text = "Comprimiendo ROM y enviando solicitud a GitHub…"
-        tokenInput.isEnabled = false
+        val rom=romBytes ?: run { result.text="Primero selecciona una ROM GB/GBC válida."; return }
+        val token=tokenInput.text.toString().trim()
+        if(token.isBlank()) { result.text="Introduce un token temporal. Esta versión todavía depende de GitHub."; return }
+        tokenInput.isEnabled=false; result.text="Enviando ROM a la compilación…"
         Thread {
             try {
-                val compressed = ByteArrayOutputStream().use { out ->
-                    GZIPOutputStream(out).use { it.write(rom) }
-                    out.toByteArray()
+                val zipped=ByteArrayOutputStream().use{out->GZIPOutputStream(out).use{it.write(rom)};out.toByteArray()}
+                val payload=Base64.encodeToString(zipped,Base64.NO_WRAP)
+                require(payload.length<=58000) { "ROM demasiado grande para el canal actual." }
+                val title="PORT-BUILD: "+selectedName.take(70)
+                val body="<!-- GAMEPORT_ROM_START -->\n"+payload+"\n<!-- GAMEPORT_ROM_END -->"
+                val request=JSONObject().put("title",title).put("body",body).toString()
+                val post=(URL("https://api.github.com/repos/nodexezzz-spec/brrr/issues").openConnection() as HttpURLConnection).apply {
+                    requestMethod="POST"; connectTimeout=20000; readTimeout=30000; doOutput=true
+                    setRequestProperty("Accept","application/vnd.github+json"); setRequestProperty("Authorization","Bearer $token")
+                    setRequestProperty("X-GitHub-Api-Version","2022-11-28"); setRequestProperty("User-Agent","GamePort-Studio-Android")
+                    setRequestProperty("Content-Type","application/json; charset=utf-8")
                 }
-                val payload = Base64.encodeToString(compressed, Base64.NO_WRAP)
-                require(payload.length <= 58000) { "ROM demasiado grande para el canal de solicitud actual (límite comprimido: 58.000 caracteres)." }
-                val title = "PORT-BUILD: " + selectedName.take(70)
-                val body = "<!-- GAMEPORT_ROM_START -->\n" + payload + "\n<!-- GAMEPORT_ROM_END -->"
-                val json = JSONObject().put("title", title).put("body", body).toString()
-                val conn = (URL("https://api.github.com/repos/nodexezzz-spec/brrr/issues").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; connectTimeout = 20000; readTimeout = 30000
-                    doOutput = true
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                    setRequestProperty("Authorization", "Bearer $token")
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                post.outputStream.use{it.write(request.toByteArray(Charsets.UTF_8))}
+                val status=post.responseCode
+                val response=(if(status in 200..299)post.inputStream else post.errorStream)?.bufferedReader()?.use{it.readText()} ?: ""
+                post.disconnect()
+                if(status !in 200..299) throw IllegalStateException("No se pudo crear la solicitud (HTTP $status): ${JSONObject(response).optString("message","revisa permisos")}")
+                val issue=JSONObject(response); val number=issue.getInt("number")
+                val created=runCatching{Instant.parse(issue.optString("created_at")).toEpochMilli()}.getOrDefault(System.currentTimeMillis())
+                runOnUiThread{result.text="Solicitud #$number creada. Esperando la compilación…"}
+                val runsUrl="https://api.github.com/repos/nodexezzz-spec/brrr/actions/workflows/build-gb-port.yml/runs?event=issues&per_page=30"
+                val deadline=System.currentTimeMillis()+12*60*1000
+                var done=false
+                while(System.currentTimeMillis()<deadline && !done) {
+                    val runs=json(runsUrl,token).optJSONArray("workflow_runs")
+                    if(runs!=null) for(i in 0 until runs.length()) {
+                        val run=runs.getJSONObject(i)
+                        val started=runCatching{Instant.parse(run.optString("created_at")).toEpochMilli()}.getOrDefault(0L)
+                        val display=run.optString("display_title")
+                        if(started>=created-120000 && (display==title || display.contains(selectedName.take(30),true))) {
+                            if(run.optString("status")=="completed") {
+                                val conclusion=run.optString("conclusion")
+                                if(conclusion!="success") throw IllegalStateException("La compilación terminó: $conclusion. Revisa VER COMPILACIONES.")
+                                done=true
+                            }
+                            break
+                        }
+                    }
+                    if(!done) { runOnUiThread{result.text="Compilando el port… solicitud #$number. Comprobando automáticamente."}; Thread.sleep(5000) }
                 }
-                conn.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-                conn.disconnect()
-                if (code !in 200..299) throw IllegalStateException("GitHub respondió HTTP $code: " + JSONObject(response).optString("message", "comprueba el token y sus permisos"))
-                val issue = JSONObject(response)
-                val issueUrl = issue.optString("html_url")
+                if(!done) throw IllegalStateException("La compilación no terminó en 12 minutos. Revisa VER COMPILACIONES.")
+                val release=json("https://api.github.com/repos/nodexezzz-spec/brrr/releases/tags/game-port-$number",token)
+                val assets=release.optJSONArray("assets") ?: error("La Release no contiene archivos.")
+                var asset:String?=null
+                for(i in 0 until assets.length()) { val a=assets.getJSONObject(i); if(a.optString("name")=="Game-Port-GB-debug.apk") asset=a.optString("url") }
+                val apk=fetchApk(asset ?: error("No se encontró el APK en la Release."),token)
+                require(apk.size>100000 && apk[0]==0x50.toByte() && apk[1]==0x4B.toByte()) { "El archivo recibido no parece un APK válido." }
+                pendingApk=apk
                 runOnUiThread {
-                    result.text = "¡Solicitud enviada! GitHub está creando el port nativo.\n\nSolicitud: $issueUrl\n\nCuando termine, el APK aparecerá en Releases del repositorio. La ROM se elimina de la solicitud al finalizar el workflow."
-                    tokenInput.setText("")
-                    tokenInput.isEnabled = true
+                    tokenInput.setText(""); tokenInput.isEnabled=true
+                    result.text="¡Compilación terminada! Elige dónde guardar el APK."
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE); type="application/vnd.android.package-archive"
+                        putExtra(Intent.EXTRA_TITLE,selectedName.substringBeforeLast('.',selectedName)+"-port.apk")
+                    },REQUEST_SAVE_APK)
                 }
-            } catch (e: Exception) {
-                runOnUiThread { result.text = "No se pudo iniciar la compilación: ${e.message ?: "error de conexión"}"; tokenInput.isEnabled = true }
+            } catch(e:Exception) {
+                runOnUiThread{result.text="No se pudo completar el port: ${e.message}"; tokenInput.setText(""); tokenInput.isEnabled=true}
             }
         }.start()
     }
 
-    private fun label(value: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply { text = value; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, 7, 0, 7) }
-    private fun space(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, height) }
-    private fun matchWrap() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-    companion object { private const val REQUEST_ROM = 41 }
+    private fun label(s:String,size:Float,color:Int,bold:Boolean)=TextView(this).apply{ text=s;textSize=size;setTextColor(color);if(bold)setTypeface(typeface,android.graphics.Typeface.BOLD);setPadding(0,7,0,7) }
+    private fun space(h:Int)=View(this).apply{layoutParams=LinearLayout.LayoutParams(1,h)}
+    private fun matchWrap()=LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT)
+    companion object { private const val REQUEST_ROM=41; private const val REQUEST_SAVE_APK=42 }
 }
