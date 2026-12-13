@@ -80,12 +80,13 @@ class ParallelCompilerRace(
         val completion: CompletionService<CompilerArtifact> = ExecutorCompletionService(executor)
         val cancelled = AtomicBoolean(false)
         val futures = mutableListOf<Future<CompilerArtifact>>()
+        val owners = mutableMapOf<Future<CompilerArtifact>, CompilerId>()
         val started = System.nanoTime()
 
         try {
             available.forEach { backend ->
                 onAttempt(CompilerAttempt(backend.id, CompilerAttempt.Status.RUNNING, "Compilando en paralelo…"))
-                futures += completion.submit(Callable {
+                val future = completion.submit(Callable {
                     val backendStart = System.nanoTime()
                     val output = backend.compile(request, BuildCancellation {
                         cancelled.get() || Thread.currentThread().isInterrupted
@@ -96,6 +97,8 @@ class ParallelCompilerRace(
                     }
                     CompilerArtifact(backend.id, output, elapsed)
                 })
+                futures += future
+                owners[future] = backend.id
             }
 
             var completed = 0
@@ -122,12 +125,11 @@ class ParallelCompilerRace(
                 } catch (error: ExecutionException) {
                     val cause = error.cause ?: error
                     lastFailure = cause
-                    val id = (cause as? InvalidCompilerOutput)?.compiler
-                    if (id != null) onAttempt(CompilerAttempt(
-                        id, CompilerAttempt.Status.INVALID_OUTPUT, cause.message ?: "Salida inválida."
-                    )) else onAttempt(CompilerAttempt(
-                        available.getOrNull(completed - 1)?.id ?: CompilerId.TINYCC,
-                        CompilerAttempt.Status.FAILED,
+                    val owner = owners[future] ?: CompilerId.TINYCC
+                    val invalid = cause is InvalidCompilerOutput
+                    onAttempt(CompilerAttempt(
+                        owner,
+                        if (invalid) CompilerAttempt.Status.INVALID_OUTPUT else CompilerAttempt.Status.FAILED,
                         cause.message ?: cause.javaClass.simpleName
                     ))
                 } catch (error: Throwable) {
