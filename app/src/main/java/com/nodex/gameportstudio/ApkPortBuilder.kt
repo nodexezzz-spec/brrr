@@ -6,10 +6,14 @@ import com.android.apksig.ApkVerifier
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.KeyPairGenerator
+import android.security.KeyGenParameterSpec
+import android.security.KeyProperties
+import javax.security.auth.x500.X500Principal
+import java.math.BigInteger
+import java.util.Date
 import java.security.cert.X509Certificate
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
@@ -23,9 +27,7 @@ import java.util.zip.ZipOutputStream
  */
 internal object ApkPortBuilder {
     private const val TEMPLATE_ASSET = "gameport-player-template.apk"
-    private const val KEYSTORE_ASSET = "gameport-signing/gameport.keystore"
-    private const val STORE_PASSWORD = "gameport-local-signing"
-    private const val KEY_ALIAS = "gameport"
+    private const val KEY_ALIAS = "gameport_local_apk_signing_v1"
     private const val TEMPLATE_PACKAGE = "com.nodex.gp00000000"
 
     fun build(context: Context, linkedLibrary: File, rom: ByteArray, output: File): String {
@@ -35,16 +37,12 @@ internal object ApkPortBuilder {
         val packageId = packageId(rom)
         val work = File(context.filesDir, "apk-build").apply { mkdirs() }
         val template = File(work, "player-template.apk")
-        val keyStoreFile = File(work, "gameport.keystore")
         context.assets.open(TEMPLATE_ASSET).use { input ->
             FileOutputStream(template).use { input.copyTo(it) }
         }
-        context.assets.open(KEYSTORE_ASSET).use { input ->
-            FileOutputStream(keyStoreFile).use { input.copyTo(it) }
-        }
         val unsigned = File(work, "port-unsigned.apk")
         rewriteTemplate(template, unsigned, linkedLibrary, packageId)
-        signAndVerify(unsigned, output, keyStoreFile)
+        signAndVerify(unsigned, output)
         unsigned.delete()
         return packageId
     }
@@ -115,15 +113,32 @@ internal object ApkPortBuilder {
         return result
     }
 
-    private fun signAndVerify(unsigned: File, output: File, keyStoreFile: File) {
-        val keyStore = KeyStore.getInstance("JKS")
-        FileInputStream(keyStoreFile).use { keyStore.load(it, STORE_PASSWORD.toCharArray()) }
-        val privateKey = keyStore.getKey(KEY_ALIAS, STORE_PASSWORD.toCharArray()) as? PrivateKey
-            ?: error("No se encontró la clave privada de firma.")
-        val certificates = keyStore.getCertificateChain(KEY_ALIAS)
-            ?.map { it as X509Certificate }
-            ?: error("No se encontró el certificado de firma.")
-        val signer = ApkSigner.SignerConfig.Builder("GamePort", privateKey, certificates).build()
+    private fun signAndVerify(unsigned: File, output: File) {
+        // Android Keystore keeps the same signing identity across app updates;
+        // the private key is never written into the APK or uploaded anywhere.
+        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore")
+        keyStore.load(null)
+        if (!keyStore.containsAlias(KEY_ALIAS)) {
+            val now = System.currentTimeMillis()
+            val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
+            generator.initialize(
+                KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
+                    .setKeySize(2048)
+                    .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
+                    .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+                    .setCertificateSubject(X500Principal("CN=GamePort Studio Local"))
+                    .setCertificateSerialNumber(BigInteger.ONE)
+                    .setCertificateNotBefore(Date(now - 86_400_000L))
+                    .setCertificateNotAfter(Date(now + 20L * 365L * 24L * 60L * 60L * 1000L))
+                    .build()
+            )
+            generator.generateKeyPair()
+        }
+        val privateKey = keyStore.getKey(KEY_ALIAS, null) as? PrivateKey
+            ?: error("No se encontró la clave privada del Android Keystore.")
+        val certificate = keyStore.getCertificate(KEY_ALIAS) as? X509Certificate
+            ?: error("No se encontró el certificado del Android Keystore.")
+        val signer = ApkSigner.SignerConfig.Builder("GamePort", privateKey, listOf(certificate)).build()
         ApkSigner.Builder(listOf(signer))
             .setInputApk(unsigned)
             .setOutputApk(output)
