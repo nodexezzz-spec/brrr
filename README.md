@@ -1,42 +1,69 @@
 # GamePort Studio
 
-Android project focused on creating genuine native game ports, not packaging emulators.
+Android project focused on creating genuine native game ports, not packaging a traditional full-system emulator.
 
 ## Current development status
 
-**Prototype 0.5.0 — first title-specific native Android port pipeline added.**
+**Prototype 0.6.0 — separate native recompilation paths for GB/GBC and GBA.**
 
 - Android app imports and inspects GB, GBC and GBA ROM headers.
-- The maintained [GBARecomp](https://github.com/mstan/gbarecomp) engine is pinned at native/gbarecomp.
-- The shared Android launcher UI is pinned at native/recomp-ui.
-- tools/recompile-gba.sh runs the maintained GBARecomp CLI and validates generated ARM/Thumb-derived C++ shards, dispatch table and CMake project.
-- tools/build-native-port.sh runs recompilation and compiles the generated C++ into libgbarecomp_game.a.
-- `ports/rkanoid` is the first title-specific integration, using the MIT-licensed @rkanoid Modern GBA homebrew as a test target. Its workflow builds an ARM64 Android APK with the shared SDL host.
+- **GB / GBC:** integrated build path based on the MIT-licensed [GB Recompiled](https://github.com/arcanite24/gb-recompiled) static recompiler. It generates C code and can generate a single-ROM Android project.
+- **GBA:** the maintained [GBARecomp](https://github.com/mstan/gbarecomp) engine is pinned at `native/gbarecomp`.
+- The shared GBA Android launcher UI is pinned at `native/recomp-ui`.
+- `ports/rkanoid` is the first title-specific GBA integration, using the MIT-licensed @rkanoid Modern homebrew as a test target.
 
-**Important:** this is not yet a universal one-click ROM-to-APK product. The @rkanoid sample has a title-specific build pipeline that connects generated C++ to the shared Android SDL host. Other games still need their own cartridge configuration, runtime hooks and device testing. The main GamePort Studio inspector APK does not yet compile arbitrary games itself. See [Android runtime integration](docs/ANDROID_RUNTIME_INTEGRATION.md) and [the sample port](ports/rkanoid/README.md).
+**Important:** this is not yet a universal one-click converter built into the Android app. The app currently inspects ROM headers; the GB/GBC Android APK is generated with the local build script below. The GB/GBC recompiler is experimental and may use interpreter fallback for code paths it has not statically compiled. Every generated game needs compatibility and device testing. The GBA sample remains title-specific and other games need their own runtime integration.
 
-GB and GBC are not supported by the GBA backend. They require a separate native LR35902 recompilation/runtime project.
+## GB / GBC Android APK
 
-## Native GBA compiler
+The [GB/GBC native recompiler workflow](https://github.com/nodexezzz-spec/brrr/actions/workflows/gb-gbc-recompiler.yml) builds the pinned upstream compiler and runs its regression tests.
+
+Requirements: CMake, Ninja, C/C++ compiler, Python 3, Git, Java 17, Gradle, Android SDK/NDK, and an SDL2 source checkout.
+
+To build a game from a local ROM you are authorized to use:
+
+```bash
+export ANDROID_HOME="$HOME/Android/Sdk"
+export SDL2_SOURCE_DIR="/path/to/SDL"
+bash tools/build-gb-android-port.sh \
+  --rom "/path/to/your-game.gb" \
+  --output "$PWD/build/my-gb-port" \
+  --package "com.example.mygbport" \
+  --app-name "My GB Port"
+```
+
+The generated APK is at:
+
+```text
+build/my-gb-port/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The ROM and generated project stay on your machine. The script does not upload ROMs or generated game code to GitHub. See [GB/GBC Android guide](docs/GB_GBC_ANDROID.md) for details and limitations.
+
+## GBA native compiler
 
 The [GBA native recompiler workflow](https://github.com/nodexezzz-spec/brrr/actions/workflows/gba-recompiler.yml) builds the pinned engine and publishes the compiler binary as a short-lived artifact.
 
 To build locally:
 
-    git clone --recurse-submodules https://github.com/nodexezzz-spec/brrr.git
-    cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-    cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
+```bash
+git clone --recurse-submodules https://github.com/nodexezzz-spec/brrr.git
+cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
+```
 
-To generate and compile native C++ from a GBA image you are authorized to use:
+To generate and compile native C++ from a GBA image:
 
-    tools/build-native-port.sh --rom /path/to/game.gba --output /path/to/game-native
+```bash
+tools/build-native-port.sh --rom /path/to/game.gba --output /path/to/game-native
+```
 
-The ROM and generated output stay on your machine. The generated static library is not a complete playable game; host/runtime integration remains required.
+The generated static library is not a complete playable game; host/runtime integration remains required. GBARecomp is PolyForm Noncommercial 1.0.0, so observe its license before using or distributing builds.
 
 ## Android app APK
 
-The **Build GamePort Studio APK** workflow builds the Android ROM-inspector app. Download its GamePort-Studio-debug artifact from GitHub Actions. Do not confuse this utility APK with a game port.
+The **Build GamePort Studio APK** workflow builds the Android ROM-inspector app. Download its GamePort-Studio-debug artifact from GitHub Actions. This utility APK does not itself compile arbitrary ROMs into game APKs yet.
 
-## Licensing
+## Licensing and ROM safety
 
-Read the license of the engine and every game-specific project before building or distributing anything. GBARecomp is PolyForm Noncommercial 1.0.0. Use only ROMs, BIOS files and assets you are authorized to use. Never commit them or upload them to public CI artifacts.
+Read the license of the engine and every game-specific project before building or distributing anything. Use only ROMs and assets you are authorized to use. Never commit commercial ROMs, generated ROM-derived code, or copyrighted game assets, and do not upload them to public CI artifacts.
