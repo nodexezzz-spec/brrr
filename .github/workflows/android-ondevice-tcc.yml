@@ -42,7 +42,13 @@ jobs:
           NDK_READelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           unzip -p "$APK" lib/arm64-v8a/libgameport-native.so > /tmp/libgameport-native.so
           "$NDK_READelf" -d /tmp/libgameport-native.so | grep -F 'Shared library: [libSDL2.so]'
-          echo "PASS: ARM64 app, SDL2 dependency, TinyCC assets and GB runtime headers are packaged."
+          grep -Fxq 'assets/gameport-player-template.apk' apk-contents.txt
+          grep -Fxq 'assets/gameport-signing/gameport.keystore' apk-contents.txt
+          unzip -p "$APK" assets/gameport-player-template.apk > /tmp/player-template.apk
+          unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libmain.so'
+          unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libgameport-native.so'
+          unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libSDL2.so'
+          echo "PASS: embedded standalone player APK, ARM64 SDL2/GBRT/TinyCC and signing key are packaged."
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.13.0-APK-builder
