@@ -32,10 +32,38 @@ class MainActivity : Activity() {
     private var tccService: Messenger? = null
     private var tccServiceBound = false
     private var tccTestRunning = false
+    private lateinit var progressBar: ProgressBar
+    private var portService: Messenger? = null
+    private var portServiceBound = false
+    private var portBuildRunning = false
+    private var pendingRomFile: File? = null
+
     private val tccReply = Messenger(Handler(Looper.getMainLooper()) { message ->
-        result.text = message.data.getString("result") ?: "ERROR: TinyCC no devolvió resultado."
-        tccTestRunning = false
-        unbindTccService()
+        when (message.what) {
+            TccTestService.MSG_SMOKE_TEST_PROGRESS -> {
+                result.text = message.data.getString("result") ?: "Compilando C de prueba…"
+            }
+            TccTestService.MSG_SMOKE_TEST_RESULT -> {
+                result.text = message.data.getString("result") ?: "ERROR: TinyCC no devolvió resultado."
+                progressBar.visibility = View.GONE
+                tccTestRunning = false
+                unbindTccService()
+            }
+        }
+        true
+    })
+
+    private val portReply = Messenger(Handler(Looper.getMainLooper()) { message ->
+        when (message.what) {
+            PortBuildService.MSG_PROGRESS -> {
+                result.text = message.data.getString("result") ?: "Compilando el port…"
+            }
+            PortBuildService.MSG_RESULT -> {
+                portBuildRunning = false
+                unbindPortService()
+                handlePortBuildResult(message.data.getString("result") ?: "ERROR: El compilador no devolvió resultado.")
+            }
+        }
         true
     })
     private val tccConnection = object : ServiceConnection {
@@ -56,13 +84,60 @@ class MainActivity : Activity() {
             tccService = null
             tccTestRunning = false
             result.text = "EL PROCESO DE TINYCC SE HA CERRADO INESPERADAMENTE. GamePort Studio sigue funcionando."
+            progressBar.visibility = View.GONE
             unbindTccService()
         }
         override fun onBindingDied(name: ComponentName?) {
             tccService = null
             tccTestRunning = false
             result.text = "ERROR: Android ha terminado el enlace con el proceso TinyCC."
+            progressBar.visibility = View.GONE
             unbindTccService()
+        }
+    }
+
+
+    private val portConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            portService = Messenger(service)
+            val romFile = pendingRomFile
+            if (romFile == null) {
+                result.text = "ERROR: Se perdió el archivo temporal de la ROM."
+                progressBar.visibility = View.GONE
+                unbindPortService()
+                return
+            }
+            val request = Message.obtain(null, PortBuildService.MSG_BUILD).apply {
+                data = android.os.Bundle().apply {
+                    putString("romPath", romFile.absolutePath)
+                    putString("romName", selectedName)
+                }
+                replyTo = portReply
+            }
+            try {
+                portService?.send(request)
+            } catch (e: Throwable) {
+                portBuildRunning = false
+                progressBar.visibility = View.GONE
+                result.text = "ERROR enviando la compilación al proceso aislado: ${e.message ?: e.javaClass.simpleName}"
+                unbindPortService()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            portService = null
+            portBuildRunning = false
+            progressBar.visibility = View.GONE
+            result.text = "El proceso nativo de compilación se ha cerrado. GamePort Studio sigue abierto; no se ha generado ningún APK."
+            unbindPortService()
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            portService = null
+            portBuildRunning = false
+            progressBar.visibility = View.GONE
+            result.text = "Android ha terminado el enlace con el proceso de compilación. La app principal sigue funcionando."
+            unbindPortService()
         }
     }
 
@@ -86,6 +161,12 @@ class MainActivity : Activity() {
             setOnClickListener { runApkBuilderSmokeTest() }
         }, matchWrap())
         page.addView(label("Comprueba por separado la plantilla, el empaquetado, la firma local y la verificación del APK, sin necesitar una ROM recompilada.",12f,Color.rgb(184,160,220),false))
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+            max = 100
+        }
+        page.addView(progressBar, matchWrap())
         page.addView(space(18))
         page.addView(label("1. Selecciona una ROM GB o GBC",17f,Color.WHITE,true))
         page.addView(Button(this).apply { text="SELECCIONAR ROM"; setOnClickListener { openRomPicker() } },matchWrap())
@@ -128,8 +209,6 @@ class MainActivity : Activity() {
         // Native code is loaded only when the user explicitly starts a compiler test.
     }
 
-    private external fun runGbRecompilerAndCompile(rom: ByteArray, romName: String, filesPath: String, assetManager: AssetManager, nativeLibraryDir: String): String
-
     private fun copyAssetTree(assetPath: String, destination: File) {
         val children = assets.list(assetPath) ?: emptyArray()
         if (children.isNotEmpty()) {
@@ -169,47 +248,99 @@ class MainActivity : Activity() {
     }
 
     private fun runLocalPortPipeline() {
-        if (!ensureNativeLoaded()) return
-        val bytes = romBytes ?: run { result.text = "Selecciona primero una ROM GB/GBC."; return }
-        result.text = "Copiando runtime y preparando recompilador GB + TinyCC…"
-        Thread {
-            val message = try {
-                copyAssetTree("gameport_gbrt/include", File(filesDir, "gameport-gbrt/include"))
-                val linkLibraries = prepareLinkLibraries()
-                runGbRecompilerAndCompile(bytes, selectedName, filesDir.absolutePath, assets, linkLibraries.absolutePath)
-            } catch (e: Throwable) {
-                "ERROR: ${e.message ?: e.javaClass.simpleName}"
+        if (portBuildRunning) return
+        val bytes = romBytes ?: run {
+            result.text = "Selecciona primero una ROM GB/GBC."
+            return
+        }
+        try {
+            val inputDir = File(cacheDir, "port-input").apply { mkdirs() }
+            val safeName = selectedName.substringAfterLast('/').ifBlank { "game.gb" }
+            val romFile = File(inputDir, safeName)
+            romFile.writeBytes(bytes)
+            pendingRomFile = romFile
+            portBuildRunning = true
+            progressBar.isIndeterminate = true
+            progressBar.visibility = View.VISIBLE
+            result.text = "Iniciando compilación aislada…"
+            portServiceBound = bindService(
+                Intent(this, PortBuildService::class.java),
+                portConnection,
+                Context.BIND_AUTO_CREATE
+            )
+            if (!portServiceBound) {
+                portBuildRunning = false
+                progressBar.visibility = View.GONE
+                result.text = "ERROR: Android no pudo iniciar el proceso aislado de compilación."
             }
-            if (message.startsWith("ERROR:") || message.startsWith("ERROR ")) {
-                runOnUiThread { result.text = message }
-            } else {
-                val marker = "PORT_LINKED|"
-                if (!message.contains(marker)) {
-                    runOnUiThread { result.text = message }
-                } else {
-                    val linkedPath = message.substringAfterLast(marker).trim()
-                    val linkedLibrary = File(linkedPath)
-                    val outputApk = File(cacheDir, "GamePort-${selectedName.substringBeforeLast('.', selectedName)}.apk")
-                    try {
-                        val packageId = ApkPortBuilder.build(this, linkedLibrary, bytes, outputApk)
-                        runOnUiThread {
-                            pendingApkFile = outputApk
-                            result.text = "¡APK DEL PORT GENERADO Y FIRMADO!\nPaquete: $packageId\nTamaño: ${outputApk.length() / 1024} KB\nElige dónde guardarlo."
-                            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type = "application/vnd.android.package-archive"
-                                putExtra(Intent.EXTRA_TITLE, "${selectedName.substringBeforeLast('.', selectedName)}-port.apk")
-                            }, REQUEST_SAVE_APK)
-                        }
-                    } catch (e: Throwable) {
-                        runOnUiThread { result.text = "ERROR creando el APK: ${e.message ?: e.javaClass.simpleName}" }
-                    }
+        } catch (e: Throwable) {
+            portBuildRunning = false
+            progressBar.visibility = View.GONE
+            result.text = "ERROR preparando la ROM para compilar: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private fun handlePortBuildResult(message: String) {
+        if (message.startsWith("ERROR:") || message.startsWith("ERROR ")) {
+            progressBar.visibility = View.GONE
+            result.text = message
+            return
+        }
+        val marker = "PORT_LINKED|"
+        if (!message.contains(marker)) {
+            progressBar.visibility = View.GONE
+            result.text = message
+            return
+        }
+        val linkedPath = message.substringAfterLast(marker).trim()
+        val linkedLibrary = File(linkedPath)
+        if (!linkedLibrary.isFile || linkedLibrary.length() <= 4096) {
+            progressBar.visibility = View.GONE
+            result.text = "ERROR: El compilador terminó pero no dejó una biblioteca ARM64 utilizable.\nRuta esperada: $linkedPath\nExiste: ${linkedLibrary.exists()} • Tamaño: ${linkedLibrary.length()} bytes"
+            return
+        }
+
+        progressBar.isIndeterminate = true
+        result.text = "Biblioteca ARM64 generada. Empaquetando y firmando el APK…"
+        val bytes = romBytes ?: run {
+            progressBar.visibility = View.GONE
+            result.text = "ERROR: La ROM dejó de estar disponible antes de empaquetar."
+            return
+        }
+        Thread {
+            try {
+                val outputApk = File(cacheDir, "GamePort-${selectedName.substringBeforeLast('.', selectedName)}.apk")
+                val packageId = ApkPortBuilder.build(this, linkedLibrary, bytes, outputApk)
+                runOnUiThread {
+                    progressBar.visibility = View.GONE
+                    pendingApkFile = outputApk
+                    result.text = "¡APK DEL PORT GENERADO Y FIRMADO!\nPaquete: $packageId\nTamaño: ${outputApk.length() / 1024} KB\nElige dónde guardarlo."
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/vnd.android.package-archive"
+                        putExtra(Intent.EXTRA_TITLE, "${selectedName.substringBeforeLast('.', selectedName)}-port.apk")
+                    }, REQUEST_SAVE_APK)
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    progressBar.visibility = View.GONE
+                    result.text = "ERROR creando el APK: ${e.message ?: e.javaClass.simpleName}"
                 }
             }
         }.start()
     }
 
+    private fun unbindPortService() {
+        if (portServiceBound) {
+            try { unbindService(portConnection) } catch (_: Throwable) {}
+            portServiceBound = false
+        }
+        portService = null
+    }
+
     private fun runApkBuilderSmokeTest() {
+        progressBar.isIndeterminate = true
+        progressBar.visibility = View.VISIBLE
         result.text = "Probando plantilla, empaquetado ZIP, firma y verificación del APK…"
         Thread {
             val message = try {
@@ -217,23 +348,30 @@ class MainActivity : Activity() {
             } catch (e: Throwable) {
                 "ERROR en la prueba del generador APK: ${e.message ?: e.javaClass.simpleName}"
             }
-            runOnUiThread { result.text = message }
+            runOnUiThread {
+                progressBar.visibility = View.GONE
+                result.text = message
+            }
         }.start()
     }
 
     private fun runNativeCompilerSmokeTest() {
         if (tccTestRunning) return
         tccTestRunning = true
+        progressBar.isIndeterminate = true
+        progressBar.visibility = View.VISIBLE
         result.text = "Iniciando proceso independiente para TinyCC ARM64…"
         try {
             val intent = Intent(this, TccTestService::class.java)
             tccServiceBound = bindService(intent, tccConnection, Context.BIND_AUTO_CREATE)
             if (!tccServiceBound) {
                 tccTestRunning = false
+                progressBar.visibility = View.GONE
                 result.text = "ERROR: Android no pudo iniciar el servicio aislado de TinyCC."
             }
         } catch (e: Throwable) {
             tccTestRunning = false
+            progressBar.visibility = View.GONE
             result.text = "ERROR iniciando TinyCC: ${e.message ?: e.javaClass.simpleName}"
         }
     }
@@ -248,6 +386,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unbindTccService()
+        unbindPortService()
         super.onDestroy()
     }
 
