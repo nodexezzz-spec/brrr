@@ -27,6 +27,8 @@ class MainActivity : Activity() {
     private var selectedName = "game.gb"
     private var romBytes: ByteArray? = null
     private var pendingApkFile: File? = null
+    // Kept only for the unused legacy cloud-build method; the local flow never uses it.
+    private var pendingApk: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
