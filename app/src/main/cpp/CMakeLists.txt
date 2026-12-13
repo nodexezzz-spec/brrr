@@ -57,6 +57,13 @@ add_subdirectory(
 # been added above, so expose its target to that runtime configuration.
 set(SDL2_FOUND TRUE)
 set(SDL2_INCLUDE_DIRS "${sdl2_source_SOURCE_DIR}/include")
+# GB Recompiled's runtime calls find_package(SDL2) internally. Since SDL2 is
+# supplied by FetchContent here (not an installed SDK package), make that
+# lookup deterministic so the real SDL backend and joypad globals are built.
+set(_gbrt_cmake "${gb_recompiled_source_SOURCE_DIR}/runtime/CMakeLists.txt")
+file(READ "${_gbrt_cmake}" _gbrt_cmake_text)
+string(REPLACE "find_package(SDL2 QUIET)" "set(SDL2_FOUND TRUE)" _gbrt_cmake_text "${_gbrt_cmake_text}")
+file(WRITE "${_gbrt_cmake}" "${_gbrt_cmake_text}")
 add_subdirectory(
     "${gb_recompiled_source_SOURCE_DIR}/runtime"
     "${CMAKE_CURRENT_BINARY_DIR}/gb-runtime"
