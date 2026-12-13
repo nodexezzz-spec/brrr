@@ -160,8 +160,8 @@ public final class GameActivity extends SDLActivity {
         private int fps;
         private float density;
 
-        TouchHud() {
-            super(GameActivity.this);
+        TouchHud(GameActivity activity) {
+            super(activity);
             density = getResources().getDisplayMetrics().density;
             setFocusable(false);
             setClickable(true);
