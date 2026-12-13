@@ -13,12 +13,14 @@ class IngestStage : Stage {
 
     override fun execute(context: PipelineContext, log: (BuildLog) -> Unit): StageOutput {
         val source = context.request.source
-        require(Files.isRegularFile(source)) { "No se encuentra el archivo de entrada: $source" }
+        require(Files.exists(source)) { "No se encuentra el archivo de entrada: $source" }
         require(Files.isReadable(source)) { "No se puede leer el archivo de entrada." }
 
         when (context.request.sourceKind) {
-            SourceKind.GBDK_PROJECT -> require(Files.isDirectory(source) || source.fileName.toString().endsWith(".c", true)) {
-                "La fuente GBDK debe ser una carpeta de proyecto o un archivo C."
+            SourceKind.GBDK_PROJECT -> {
+                require(Files.isDirectory(source) || (Files.isRegularFile(source) && source.fileName.toString().endsWith(".c", true))) {
+                    "La fuente GBDK debe ser una carpeta de proyecto o un archivo C."
+                }
             }
             SourceKind.GAME_BOY_ROM -> {
                 require(source.fileName.toString().endsWith(".gb", true) ||
