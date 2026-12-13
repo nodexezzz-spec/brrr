@@ -19,7 +19,7 @@ class TccTestService : Service() {
     override fun onCreate() {
         super.onCreate()
         try {
-            System.loadLibrary("gameport-native")
+            System.loadLibrary("gameport-tcc-smoke")
         } catch (e: Throwable) {
             loadError = "${e.javaClass.simpleName}: ${e.message ?: "sin detalle"}"
         }
