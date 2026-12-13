@@ -15,8 +15,8 @@ android {
         applicationId 'com.nodex.gameportstudio'
         minSdk 26
         targetSdk 35
-        versionCode 22
-        versionName '0.13.9'
+        versionCode 23
+        versionName '0.14.0'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
@@ -47,6 +47,11 @@ def tinyccGeneratedAssets = layout.buildDirectory.dir('generated/tinyccAssets')
 def playerTemplateAssets = layout.buildDirectory.dir('generated/playerTemplateAssets')
 android.sourceSets.main.assets.srcDir(tinyccGeneratedAssets)
 android.sourceSets.main.assets.srcDir(playerTemplateAssets)
+
+def zigToolchainAssets = layout.buildDirectory.dir('generated/zigToolchainAssets')
+def zigJniLibs = layout.buildDirectory.dir('generated/zigJniLibs')
+android.sourceSets.main.assets.srcDir(zigToolchainAssets)
+android.sourceSets.main.jniLibs.srcDir(zigJniLibs)
 
 def stageTinyCCAssets = tasks.register('stageTinyCCAssets') {
     outputs.dir(tinyccGeneratedAssets)
@@ -132,9 +137,51 @@ def stagePlayerTemplate = tasks.register('stagePlayerTemplate') {
     }
 }
 
+// Bundle a real Android-hosted ARM64 Zig/Clang/LLD toolchain. The aarch64-linux
+// release is statically linked and is executable on Android ARM64 (Bionic target
+// compilation uses its clang + lld drivers and a data-only NDK sysroot).
+def stageZigOnDevice = tasks.register('stageZigOnDevice') {
+    outputs.dir(zigToolchainAssets)
+    outputs.dir(zigJniLibs)
+    doLast {
+        def root = layout.buildDirectory.dir('zig-ondevice').get().asFile
+        def archive = new File(root, 'zig-aarch64-linux-0.17.0.tar.xz')
+        def extracted = new File(root, 'zig-aarch64-linux-0.17.0')
+        def zig = new File(extracted, 'zig')
+        root.mkdirs()
+        if (!archive.isFile()) ant.get(src: 'https://ziglang.org/download/0.17.0/zig-aarch64-linux-0.17.0.tar.xz', dest: archive)
+        def sha = java.security.MessageDigest.getInstance('SHA-256').digest(archive.bytes).collect { String.format('%02x', it) }.join()
+        if (sha != '9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8') throw new GradleException("Zig 0.17.0 SHA-256 mismatch: ${sha}")
+        if (!zig.isFile()) exec { commandLine 'tar', '-xJf', archive.absolutePath, '-C', root.absolutePath }
+        if (!zig.isFile()) throw new GradleException('Zig ARM64 executable missing after extraction')
+        def jni = new File(zigJniLibs.get().asFile, 'arm64-v8a')
+        jni.mkdirs()
+        copy { from zig; into jni; rename { 'libzig.so' } }
+        def assets = zigToolchainAssets.get().asFile
+        def ndk = System.getenv('ANDROID_NDK_HOME') ?: System.getenv('ANDROID_NDK_ROOT') ?: new File(System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT'), 'ndk/27.2.12479018').absolutePath
+        def host = new File(ndk, 'toolchains/llvm/prebuilt/linux-x86_64')
+        def sysroot = new File(host, 'sysroot')
+        if (!sysroot.isDirectory()) throw new GradleException("NDK sysroot not found: ${sysroot}")
+        copy { from new File(sysroot, 'usr/include'); into new File(assets, 'gameport_cckit/sysroot/usr/include') }
+        def apiLibs = new File(sysroot, 'usr/lib/aarch64-linux-android/26')
+        ['crtbegin_so.o','crtend_so.o','libc.so','libm.so','libdl.so'].each { n ->
+            def src = new File(apiLibs, n); if (!src.isFile()) throw new GradleException("Missing NDK ARM64 API26 file: ${src}")
+            copy { from src; into new File(assets, 'gameport_cckit/sysroot/usr/lib/aarch64-linux-android/26') }
+        }
+        def clangVersionDir = fileTree(new File(host, 'lib/clang')).matching { include '**/include/stddef.h' }.files
+        if (clangVersionDir.empty) throw new GradleException('NDK Clang builtin headers not found')
+        def clangInclude = clangVersionDir.first().parentFile
+        copy { from clangInclude; into new File(assets, 'gameport_cckit/clang/include') }
+        def builtins = new File(clangInclude.parentFile, 'lib/linux/libclang_rt.builtins-aarch64-android.a')
+        if (!builtins.isFile()) throw new GradleException("Missing ARM64 Android compiler builtins: ${builtins}")
+        copy { from builtins; into new File(assets, 'gameport_cckit/clang/lib') }
+        logger.lifecycle("Zig 0.17.0 ARM64 compiler + NDK API26 sysroot staged")
+    }
+}
+
 // Make staging a hard prerequisite for every Android variant's asset merge.
 tasks.configureEach { task ->
     if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
-        task.dependsOn(stageTinyCCAssets, stagePlayerTemplate)
+        task.dependsOn(stageTinyCCAssets, stagePlayerTemplate, stageZigOnDevice)
     }
 }
