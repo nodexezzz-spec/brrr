@@ -37,18 +37,9 @@ add_subdirectory(
     "${CMAKE_CURRENT_BINARY_DIR}/gb-recompiler"
 )
 
-# Stage TinyCC headers/runtime sources as Android assets. The source layout is
-# checked by CI; the APK asset path is app/src/main/assets/gameport_tcc.
-set(GAMEPORT_TCC_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/../assets/gameport_tcc")
-file(MAKE_DIRECTORY "${GAMEPORT_TCC_ASSETS}")
-if(EXISTS "${libtcc_source_SOURCE_DIR}/runtime/android/include")
-    file(COPY "${libtcc_source_SOURCE_DIR}/runtime/android/include"
-         DESTINATION "${GAMEPORT_TCC_ASSETS}")
-endif()
-if(EXISTS "${libtcc_source_SOURCE_DIR}/extension/runtime/libtcc1_src")
-    file(COPY "${libtcc_source_SOURCE_DIR}/extension/runtime/libtcc1_src"
-         DESTINATION "${GAMEPORT_TCC_ASSETS}")
-endif()
+# TinyCC assets are staged by the Gradle stageTinyCCAssets task before
+# Android's asset merge. libtcc-cmake's own Android copy destination uses
+# CMAKE_SOURCE_DIR, which is not this app module's source directory.
 
 find_library(log-lib log)
 find_library(android-lib android)
