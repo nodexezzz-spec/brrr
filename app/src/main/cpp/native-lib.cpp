@@ -21,13 +21,12 @@
 #include <csignal>
 #include <fcntl.h>
 #include <unistd.h>
-#include <spawn.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 #include <thread>
 #include <chrono>
 #include <atomic>
 
-extern char **environ;
 
 namespace fs = std::filesystem;
 
@@ -204,6 +203,20 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         if (!gbrecomp::codegen::write_output(generated, outputDir.string()))
             return toJava(env, "ERROR: No se pudieron guardar los archivos C generados.");
 
+        // Construye la lista real de unidades C a partir de GeneratedOutput.
+        // La estructura no expone un vector sourceFiles: incluye tres fuentes
+        // principales y las fuentes adicionales marcadas como is_source.
+        std::vector<std::string> sourceFiles;
+        if (!generated.source_file.empty()) sourceFiles.push_back(generated.source_file);
+        if (!generated.rom_data_file.empty()) sourceFiles.push_back(generated.rom_data_file);
+        if (!generated.main_file.empty()) sourceFiles.push_back(generated.main_file);
+        for (const auto& extra : generated.extra_files) {
+            if (extra.is_source && !extra.filename.empty())
+                sourceFiles.push_back(extra.filename);
+        }
+        if (sourceFiles.empty())
+            return toJava(env, "ERROR: GB Recompiled no generó ningún archivo C compilable.");
+
         const fs::path runtimeInclude = base / "gameport-gbrt" / "include";
         if (!fs::exists(runtimeInclude / "gbrt.h"))
             return toJava(env, "ERROR: Falta el runtime header gbrt.h empaquetado en la app.");
@@ -258,15 +271,18 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
             argv.reserve(args.size() + 1);
             for (auto& arg : args) argv.push_back(arg.data());
             argv.push_back(nullptr);
-            pid_t pid = -1;
-            const int spawnResult = posix_spawn(&pid, candidate.second.c_str(), nullptr, nullptr,
-                                                 argv.data(), environ);
-            if (spawnResult == 0) {
+            // posix_spawn no está disponible en todos los niveles de API Android
+            // que admite el proyecto. fork + execv permite mantener minSdk sin
+            // depender de esa API; el proceso hijo solo ejecuta execv/_exit.
+            const pid_t pid = fork();
+            if (pid == 0) {
+                execv(candidate.second.c_str(), argv.data());
+                _exit(127);
+            } else if (pid > 0) {
                 attempts.push_back({candidate.first, pid, output, false});
                 __android_log_print(ANDROID_LOG_INFO, "GamePortRace", "%s started", candidate.first.c_str());
             } else {
-                __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "%s could not start: %d",
-                                    candidate.first.c_str(), spawnResult);
+                __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "%s could not fork", candidate.first.c_str());
             }
         }
 
