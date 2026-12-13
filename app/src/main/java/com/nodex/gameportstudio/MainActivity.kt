@@ -439,7 +439,7 @@ class MainActivity : Activity() {
             try {
                 val inputDir=File(cacheDir,"port-input").apply{mkdirs()}; val safe=selectedName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"),"_").ifBlank{"game.gb"}; val ext="."+safe.substringAfterLast('.',"gb").take(8)
                 val destination=File.createTempFile("gameport-rom-",ext,inputDir)
-                contentResolver.openInputStream(uri)?.use{input->FileOutputStream(destination).use{input.copyTo(it)}}?:error("No se pudo abrir el archivo")
+                contentResolver.openInputStream(uri)?.use{input->FileOutputStream(destination).use{output->val buffer=ByteArray(64*1024);var total=0L;while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=32L*1024L*1024L){"La ROM supera el límite de 32 MiB."};output.write(buffer,0,n)}}}?:error("No se pudo abrir el archivo")
                 require(destination.length() in 0x150L..(32L*1024L*1024L)){"Tamaño no admitido. El límite es 32 MiB."}
                 val header=ByteArray(0x150); destination.inputStream().use{require(it.read(header)==header.size){"No se pudo leer la cabecera completa."}}
                 selected.text="$selectedName • ${destination.length()} bytes • ${validateGb(header)}"; selectedRomFile?.takeIf{it.parentFile==inputDir}?.delete(); selectedRomFile=destination

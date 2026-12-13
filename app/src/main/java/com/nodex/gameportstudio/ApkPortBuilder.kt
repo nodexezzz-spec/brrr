@@ -8,6 +8,8 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.PrivateKey
 import java.security.KeyPairGenerator
 import android.security.keystore.KeyGenParameterSpec
@@ -115,7 +117,25 @@ internal object ApkPortBuilder {
         }
     }
 
-    private fun requireArm64Elf(file:File,description:String){require(file.isFile&&file.length() in 64L..(512L*1024L*1024L)){"$description vacía, truncada o demasiado grande."};RandomAccessFile(file,"r").use{r->val id=ByteArray(16);r.readFully(id);require(id[0]==0x7f.toByte()&&id[1]=='E'.code.toByte()&&id[2]=='L'.code.toByte()&&id[3]=='F'.code.toByte()&&id[4]==2.toByte()&&id[5]==1.toByte()){"$description no es ELF64 little-endian."};r.seek(16);val type=r.readUnsignedShort();val machine=r.readUnsignedShort();require(type==3&&machine==183){"$description no es ELF compartida AArch64."};r.seek(32);val off=r.readLong();r.seek(54);val entsize=r.readUnsignedShort();val count=r.readUnsignedShort();require(off>=64&&entsize==56&&count in 1..4096&&off+entsize.toLong()*count<=r.length()){"Tabla de segmentos ELF inválida."};var load=false;var dynamic=false;repeat(count){i->r.seek(off+i.toLong()*entsize);val pt=r.readInt();r.skipBytes(4);val pos=r.readLong();r.skipBytes(16);val fs=r.readLong();val ms=r.readLong();require(pos>=0&&fs>=0&&ms>=fs&&pos+fs<=r.length()){"Segmento ELF fuera de límites."};if(pt==1)load=true;if(pt==2)dynamic=true};require(load&&dynamic){"Faltan segmentos LOAD/DYNAMIC."}}}
+    private fun requireArm64Elf(file:File,description:String){
+        require(file.isFile&&file.length() in 64L..(512L*1024L*1024L)){"$description vacía, truncada o demasiado grande."}
+        RandomAccessFile(file,"r").use{r->
+            val header=ByteArray(64);r.readFully(header);val h=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            require(header[0]==0x7f.toByte()&&header[1]=='E'.code.toByte()&&header[2]=='L'.code.toByte()&&header[3]=='F'.code.toByte()&&header[4]==2.toByte()&&header[5]==1.toByte()){"$description no es ELF64 little-endian."}
+            val type=h.getShort(16).toInt() and 0xffff;val machine=h.getShort(18).toInt() and 0xffff
+            require(type==3&&machine==183){"$description no es ELF compartida AArch64."}
+            val off=h.getLong(32);val entsize=h.getShort(54).toInt() and 0xffff;val count=h.getShort(56).toInt() and 0xffff
+            require(off>=64&&entsize==56&&count in 1..4096&&off+entsize.toLong()*count<=r.length()){"Tabla de segmentos ELF inválida."}
+            var load=false;var dynamic=false
+            repeat(count){i->
+                r.seek(off+i.toLong()*entsize);val ph=ByteArray(56);r.readFully(ph);val p=ByteBuffer.wrap(ph).order(ByteOrder.LITTLE_ENDIAN)
+                val pt=p.getInt(0);val pos=p.getLong(8);val fs=p.getLong(32);val ms=p.getLong(40)
+                require(pos>=0&&fs>=0&&ms>=fs&&pos+fs<=r.length()){"Segmento ELF fuera de límites."}
+                if(pt==1)load=true;if(pt==2)dynamic=true
+            }
+            require(load&&dynamic){"Faltan segmentos LOAD/DYNAMIC."}
+        }
+    }
 
     private fun packageId(rom:File):String{val digest=MessageDigest.getInstance("SHA-256");rom.inputStream().use{input->val buf=ByteArray(65536);while(true){val n=input.read(buf);if(n<0)break;digest.update(buf,0,n)}};return "com.nodex.gp"+digest.digest().take(4).joinToString(""){"%02x".format(it)}}
 
