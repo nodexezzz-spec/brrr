@@ -39,8 +39,8 @@ Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
         tcc_set_error_func(state, nullptr, tccError);
 
         const char* source =
-            "static int add_values(int a, int b) { return a + b; }\\n"
-            "int gameport_smoke_test(void) { return add_values(19, 23); }\\n";
+            "static int add_values(int a, int b) { return a + b; }\n"
+            "int gameport_smoke_test(void) { return add_values(19, 23); }\n";
         const fs::path objectPath = runtimeDir / "smoke-test.o";
         std::string failure;
 
@@ -73,8 +73,8 @@ Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
 
         tccLog("Smoke test: compilación OBJ correcta");
         return toJava(env,
-            "TINYCC CORE ARM64 OK\\n"
-            "C compilado a objeto ELF64.\\n"
+            "TINYCC CORE ARM64 OK\n"
+            "C compilado a objeto ELF64.\n"
             "Esta prueba verifica el compilador core, no el enlace del runtime del juego.");
     } catch (const std::exception& e) {
         if (state) tcc_delete(state);
