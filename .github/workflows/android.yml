@@ -26,7 +26,7 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: GamePort-Studio-0.8.0
+          name: GamePort-Studio-0.9.0
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -34,9 +34,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: gameport-studio-0.8.0-build-${{ github.run_number }}
-          name: GamePort Studio 0.8.0 (build ${{ github.run_number }})
+          name: GamePort Studio 0.9.0 (build ${{ github.run_number }})
           body: |
             GamePort Studio 0.8.0 Android APK.
-            Includes the in-app Game Boy / Game Boy Color native port build request flow.
+            Adds automatic GB/GBC build tracking and APK download/save.
           files: app/build/outputs/apk/debug/*.apk
           fail_on_unmatched_files: true
