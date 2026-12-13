@@ -1,0 +1,14 @@
+# Pinned toolchain inputs for reproducible builds.
+# NDK is installed/provided by the Android build environment; it is not
+# downloaded or installed by the current on-device compiler prototype.
+agp=8.7.3
+kotlin=2.0.21
+jdk=17
+compileSdk=35
+minSdk=26
+ndk=27.2.12479018
+cmake=3.22.1
+sdl=release-2.30.11
+gb_recompiled=9150f87d82fa98abcb6ea22329170463f9702eb8
+tinycc=09a037a7d1f8de9fc1aba3baeb37a017132ba1f3
+apksig=8.7.3
