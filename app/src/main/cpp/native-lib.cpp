@@ -56,7 +56,7 @@ bool writeText(const fs::path& path, const std::string& value) {
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
+Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
         JNIEnv* env, jobject, jobject, jstring filesPath) {
     clearErrors();
     TCCState* state = nullptr;
