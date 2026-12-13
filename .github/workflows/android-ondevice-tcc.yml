@@ -36,6 +36,7 @@ jobs:
           test -s "$APK"
           unzip -Z1 "$APK" | tee apk-contents.txt
           grep -Fxq 'lib/arm64-v8a/libgameport-native.so' apk-contents.txt
+          grep -Fxq 'lib/arm64-v8a/libgameport-tcc-smoke.so' apk-contents.txt
           grep -Fxq 'assets/gameport_tcc/include/stdio.h' apk-contents.txt
           grep -Fxq 'assets/gameport_tcc/include/stdint.h' apk-contents.txt
           grep -Fxq 'assets/gameport_tcc/libtcc1_src/lib-arm64.c' apk-contents.txt
@@ -43,6 +44,9 @@ jobs:
           grep -Fxq 'lib/arm64-v8a/libSDL2.so' apk-contents.txt
           NDK_READelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           unzip -p "$APK" lib/arm64-v8a/libgameport-native.so > /tmp/libgameport-native.so
+          unzip -p "$APK" lib/arm64-v8a/libgameport-tcc-smoke.so > /tmp/libgameport-tcc-smoke.so
+          "$NDK_READelf" -h /tmp/libgameport-tcc-smoke.so | grep -F "AArch64"
+          "$NDK_READelf" -Ws /tmp/libgameport-tcc-smoke.so | grep -F "Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest"
           "$NDK_READelf" -d /tmp/libgameport-native.so | grep -F 'Shared library: [libSDL2.so]'
           "$NDK_READelf" -Ws /tmp/libgameport-native.so | grep -F 'gb_context_create'
           "$NDK_READelf" -Ws /tmp/libgameport-native.so | grep -F 'gb_platform_init'
@@ -51,7 +55,7 @@ jobs:
           unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libmain.so'
           unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libgameport-native.so'
           unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libSDL2.so'
-          echo "PASS: embedded standalone player APK, ARM64 SDL2/GBRT/TinyCC and signing key are packaged."
+          echo "PASS: standalone player APK, separate ARM64 TinyCC smoke library, SDL2/GBRT and signing assets are packaged."
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.13.5-tcc-isolated-core
