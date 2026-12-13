@@ -13,6 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate native port builder script
+        run: |
+          bash -n tools/build-native-port.sh
+          bash tools/build-native-port.sh --help
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
