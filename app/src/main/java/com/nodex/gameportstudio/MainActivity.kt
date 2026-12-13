@@ -73,14 +73,9 @@ class MainActivity : Activity() {
                 .setNegativeButton("Cerrar", null)
                 .show()
         }
-        // Load native code only after the UI exists. A missing/incompatible .so
-        // must be shown as an actionable diagnostic, not crash the launcher.
-        try {
-            System.loadLibrary("gameport-native")
-        } catch (e: Throwable) {
-            nativeLoadError = "${e.javaClass.simpleName}: ${e.message ?: "sin detalle"}"
-            result.text = "ERROR CARGANDO EL MOTOR NATIVO\n$nativeLoadError\n\nLa app ha podido abrirse, pero el compilador queda desactivado. Envía esta información para corregir el APK."
-        }
+        // Deliberately do not load native code during startup. Some linker or
+        // JNI failures can terminate the process before Android draws the UI.
+        // Native code is loaded only when the user explicitly starts a compiler test.
     }
 
     private external fun runTccSmokeTest(assetManager: AssetManager, filesPath: String): String
@@ -113,8 +108,20 @@ class MainActivity : Activity() {
         return directory
     }
 
+    private fun ensureNativeLoaded(): Boolean {
+        nativeLoadError?.let { result.text = "Motor nativo no disponible: $it"; return false }
+        return try {
+            System.loadLibrary("gameport-native")
+            true
+        } catch (e: Throwable) {
+            nativeLoadError = "${e.javaClass.simpleName}: ${e.message ?: "sin detalle"}"
+            result.text = "ERROR CARGANDO EL MOTOR NATIVO\\n$nativeLoadError"
+            false
+        }
+    }
+
     private fun runLocalPortPipeline() {
-        nativeLoadError?.let { result.text = "Motor nativo no disponible: $it"; return }
+        if (!ensureNativeLoaded()) return
         val bytes = romBytes ?: run { result.text = "Selecciona primero una ROM GB/GBC."; return }
         result.text = "Copiando runtime y preparando recompilador GB + TinyCC…"
         Thread {
@@ -155,7 +162,7 @@ class MainActivity : Activity() {
     }
 
     private fun runNativeCompilerSmokeTest() {
-        nativeLoadError?.let { result.text = "Motor nativo no disponible: $it"; return }
+        if (!ensureNativeLoaded()) return
         result.text = "Preparando TinyCC ARM64 y ejecutando la prueba local…"
         Thread {
             val message = try {
