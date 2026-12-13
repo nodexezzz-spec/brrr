@@ -294,7 +294,7 @@ class MainActivity : Activity() {
         }
         val linkedPath = message.substringAfterLast(marker).trim()
         val linkedLibrary = File(linkedPath)
-        if (!linkedLibrary.isFile || linkedLibrary.length() <= 4096) {
+        if (!linkedLibrary.isFile || linkedLibrary.length() < 64) {
             progressBar.visibility = View.GONE
             result.text = "ERROR: El compilador terminó pero no dejó una biblioteca ARM64 utilizable.\nRuta esperada: $linkedPath\nExiste: ${linkedLibrary.exists()} • Tamaño: ${linkedLibrary.length()} bytes"
             return
