@@ -158,7 +158,9 @@ def stageZigOnDevice = tasks.register('stageZigOnDevice') {
         jni.mkdirs()
         copy { from zig; into jni; rename { 'libzig.so' } }
         def assets = zigToolchainAssets.get().asFile
-        def sdk = System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT') ?: System.getenv('ANDROID_SDK_HOME')\n        def ndk = System.getenv('ANDROID_NDK_HOME') ?: System.getenv('ANDROID_NDK_ROOT') ?: (sdk ? new File(sdk, 'ndk/27.2.12479018').absolutePath : null)\n        if (!ndk) throw new GradleException('ANDROID_NDK_HOME or ANDROID_HOME must be set to stage the on-device sysroot.')
+        def sdk = System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT') ?: System.getenv('ANDROID_SDK_HOME')
+        def ndk = System.getenv('ANDROID_NDK_HOME') ?: System.getenv('ANDROID_NDK_ROOT') ?: (sdk ? new File(sdk, 'ndk/27.2.12479018').absolutePath : null)
+        if (!ndk) throw new GradleException('ANDROID_NDK_HOME or ANDROID_HOME must be set to stage the on-device sysroot.')
         def host = new File(ndk, 'toolchains/llvm/prebuilt/linux-x86_64')
         def sysroot = new File(host, 'sysroot')
         if (!sysroot.isDirectory()) throw new GradleException("NDK sysroot not found: ${sysroot}")
