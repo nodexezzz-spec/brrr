@@ -41,7 +41,7 @@ class MainActivity : Activity() {
             text = "PROBAR COMPILADOR C LOCAL"
             setOnClickListener { runNativeCompilerSmokeTest() }
         }, matchWrap())
-        page.addView(label("Prueba técnica: compila y ejecuta C dentro del móvil. Todavía no genera el APK del juego.",12f,Color.rgb(184,160,220),false))
+        page.addView(label("SDL2 y el runtime GB ya vienen integrados en la app. El generador de APK del juego sigue en desarrollo.",12f,Color.rgb(184,160,220),false))
         page.addView(space(18))
         page.addView(label("1. Selecciona una ROM GB o GBC",17f,Color.WHITE,true))
         page.addView(Button(this).apply { text="SELECCIONAR ROM"; setOnClickListener { openRomPicker() } },matchWrap())
@@ -49,16 +49,16 @@ class MainActivity : Activity() {
         page.addView(space(14))
         page.addView(label("2. Recompilar en el dispositivo",17f,Color.WHITE,true))
         page.addView(Button(this).apply {
-            text = "RECOMPILAR ROM + COMPILAR C CON TINYCC"
+            text = "ANALIZAR ROM + COMPILAR C (EXPERIMENTAL)"
             setOnClickListener { runLocalPortPipeline() }
         },matchWrap())
-        page.addView(label("Procesa la ROM localmente, genera C con GB Recompiled y lo compila a un objeto ARM64 con TinyCC. No sube la ROM.",12f,Color.rgb(184,160,220),false))
+        page.addView(label("Procesa la ROM en el dispositivo y compila el C generado a objeto ARM64. SDL2 y el runtime GB están enlazados en la app. Aún no produce un APK independiente del juego.",12f,Color.rgb(184,160,220),false))
         page.addView(space(12))
         result=label("Selecciona una ROM. La app seguirá la compilación y te pedirá dónde guardar el APK cuando termine.",14f,Color.WHITE,false).apply { setPadding(16,16,16,16); setBackgroundColor(Color.rgb(27,21,39)) }
         page.addView(result,matchWrap())
         page.addView(space(18))
         page.addView(label("Limitación actual",17f,Color.WHITE,true))
-        page.addView(label("Estado: pipeline local de análisis y compilación C conectado. Todavía falta enlazar el runtime gráfico/audio y empaquetar el APK autónomo de cada juego. El recompilador es experimental.",14f,Color.LTGRAY,false))
+        page.addView(label("Estado: SDL2 + runtime GB + TinyCC incluidos y enlazados en GamePort Studio. La compilación ROM → objeto ARM64 funciona como etapa experimental; aún faltan el enlazador final, la actividad reproductora y el empaquetado/firmado del APK de cada juego.",14f,Color.LTGRAY,false))
         page.addView(space(14))
         page.addView(Button(this).apply { text="VER COMPILACIONES"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/nodexezzz-spec/brrr/actions"))) } },matchWrap())
         setContentView(scroll)
