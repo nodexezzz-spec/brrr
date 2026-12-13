@@ -1,0 +1,3 @@
+[submodule "native/gbarecompx"]
+	path = native/gbarecompx
+	url = https://github.com/james2doyle/gbarecompx.git

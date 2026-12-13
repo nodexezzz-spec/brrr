@@ -1,0 +1,35 @@
+name: Native backend checks
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'native/**'
+      - '.gitmodules'
+      - '.github/workflows/native-backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gbarecompx:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout GamePort Studio and pinned backend
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ pkg-config
+      - name: Configure GBARecompX (headless/stub backend)
+        working-directory: native/gbarecompx
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGBARECOMP_USE_RAYLIB=OFF
+      - name: Build native recompilation framework and tests
+        working-directory: native/gbarecompx
+        run: cmake --build build --parallel 2
+      - name: Run framework tests
+        working-directory: native/gbarecompx
+        run: ctest --test-dir build --output-on-failure
