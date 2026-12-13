@@ -19,7 +19,12 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools;build-tools;35.0.0;platforms;android-35;ndk;27.2.12479018;cmake;3.22.1'
+          packages: |
+            platform-tools
+            build-tools;35.0.0
+            platforms;android-35
+            ndk;27.2.12479018
+            cmake;3.22.1
       - uses: gradle/actions/setup-gradle@v4
       - name: Build ARM64 APK with embedded TinyCC
         run: gradle --no-daemon --stacktrace assembleDebug
