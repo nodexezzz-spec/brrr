@@ -1,31 +1,25 @@
-# Parallel compiler race
+# On-device compiler setup (GamePort Studio 0.14.0)
 
-Branch: `parallel-compiler-race`
+The Android APK now bundles the statically linked Zig 0.17.0 AArch64 Linux executable as `lib/arm64-v8a/libzig.so`. It runs on Android ARM64 and provides the Clang 22 and LLD 22 drivers through the `zig clang` and `zig ld.lld` subcommands. The build downloads the official archive and verifies its pinned SHA-256 before packaging.
 
-## Native port build route
+The build also stages a data-only Android NDK sysroot for API 26:
+- Bionic headers from NDK 27.2.12479018.
+- Zig 0.17.0 Clang builtin headers.
+- API 26 `crtbegin_so.o`, `crtend_so.o`, `libc.so`, `libm.so`, and `libdl.so` linker stubs.
+- NDK `libclang_rt.builtins-aarch64-android.a`.
 
-The production JNI route in `app/src/main/cpp/native-lib.cpp` now generates the GB Recompiled C sources once, then checks for installed Android-hosted compiler executables and launches Clang, Zig and GCC concurrently. Each candidate writes to its own output directory. The first process that exits successfully and produces an ELF64 little-endian ET_DYN AArch64 shared library wins; remaining processes are stopped.
+At runtime, `PortBuildService` extracts the sysroot into the app's private files directory and copies the executable from Android's extracted native-library directory. The JNI build compiles each GB Recompiled C translation unit with Zig's Clang targeting `aarch64-linux-android26`, then links the objects with Zig's LLD against the Android sysroot and `libgameport-native.so`.
 
-If no external candidate is installed or all external builds fail validation, the integrated TinyCC JNI compiler is invoked as the final fallback. The build result reports the winning compiler. This replaces the previous unconditional TinyCC compilation path.
+## Compiler status
 
-## Optional compiler locations
+1. **Zig 0.17.0 / Clang 22 / LLD 22** — bundled ARM64 on-device compiler toolchain. Clang and LLD are drivers shipped inside Zig, not separate independent compilers.
+2. **TinyCC** — integrated final fallback.
+3. **GCC** — not bundled or enabled; no Android-hosted GCC package has passed the required device/link test.
+4. **cproc** — excluded because upstream documents that PIC/shared-library output is not implemented.
 
-The app looks for real executables in its private files directory:
+This version does not claim five independent compilers. It contains one complete external Android-hosted compiler toolchain plus TinyCC fallback. CI verifies the executable's ARM64 ELF header and the required sysroot assets inside the APK; this is not a substitute for running the toolchain on a physical Samsung device or successfully recompiling every ROM.
 
-- `filesDir/toolchains/clang/bin/clang`
-- `filesDir/toolchains/zig/zig`
-- `filesDir/toolchains/gcc/bin/aarch64-unknown-linux-android-gcc`
+## References
 
-Clang receives `--target=aarch64-linux-android26`; Zig receives `zig cc -target aarch64-linux-android26`. GCC is expected to be an Android AArch64 cross compiler whose sysroot and linker are configured by its distribution.
-
-**Important:** this change wires the native build route to those executable locations, but it does not yet download or bundle the large Android-hosted toolchains. On a clean install those candidates will be unavailable and TinyCC will be used. The Android NDK's ordinary Linux-host compiler binary cannot simply be copied into the APK and executed on the phone.
-
-## cproc
-
-cproc has been removed from the active race. Its upstream documentation says position-independent code generation for shared libraries/modules/PIEs is not implemented, so it cannot produce the required Android `.so`. It must not be presented as a functioning candidate until that limitation is fixed upstream or replaced by a PIC-capable backend.
-
-## Validation boundary
-
-The JNI route validates ELF magic, 64-bit class, little-endian encoding, ET_DYN and EM_AARCH64 before packaging. This is necessary but not sufficient: each external toolchain still needs an Android device smoke test that loads the generated library and resolves its runtime dependencies. The APK packaging/signing test is separate from a real game-port test.
-
-CI compiles the Android app and native JNI code. A successful CI build does not prove that optional external toolchains are installed on a user's phone or that every ROM can be recompiled.
+- Zig Android on-device compiler implementation and pinned release: https://github.com/Nycolazs/LASRecomp-Android-Plus/blob/main/docs/android-ondevice-build.md
+- Zig 0.17.0 archive SHA-256 pin: https://github.com/Nycolazs/LASRecomp-Android-Plus/blob/main/tools/fetch_zig.sh
