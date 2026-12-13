@@ -20,7 +20,8 @@ class ExternalCompilerBackend(
 ) : CompilerBackend {
 
     override fun isAvailable(): Boolean =
-        executable.isFile && executable.canExecute() && workingDirectory.isDirectory
+        id != CompilerId.CPROC &&
+            executable.isFile && executable.canExecute() && workingDirectory.isDirectory
 
     override fun compile(request: CompilerRequest, cancellation: BuildCancellation): File {
         require(isAvailable()) { "${id.name}: ejecutable no instalado: $executable" }
@@ -72,20 +73,21 @@ class ExternalCompilerBackend(
         val sources = request.sourceFiles.map { it.absolutePath }
         val includes = includeDirectories.flatMap { listOf("-I", it.absolutePath) }
         val librariesArgs = libraryDirectories.flatMap { listOf("-L", it.absolutePath) }
+        val target = request.targetTriple + request.androidApi
         val common = listOf(
-            "-shared", "-fPIC",
-            "--target=${request.targetTriple}${request.androidApi}",
+            "-shared", "-fPIC", "-Dmain=SDL_main",
             "-Wl,-soname,libmain.so",
             "-o", output.absolutePath
         ) + includes + sources + librariesArgs + libraries.map { "-l$it" }
 
         return when (id) {
-            CompilerId.CLANG -> listOf(executable.absolutePath) + common
-            CompilerId.ZIG -> listOf(executable.absolutePath, "cc") + common
-            CompilerId.GCC -> listOf(executable.absolutePath) +
-                common.filterNot { it.startsWith("--target=") }
-            CompilerId.CPROC -> listOf(executable.absolutePath) +
-                common.filterNot { it.startsWith("--target=") }
+            CompilerId.CLANG -> listOf(executable.absolutePath, "--target=$target") + common
+            CompilerId.ZIG -> listOf(executable.absolutePath, "cc", "-target", target) + common
+            CompilerId.GCC -> listOf(executable.absolutePath) + common
+            CompilerId.CPROC -> error(
+                "cproc no implementa generación PIC/shared objects en su backend QBE actual; " +
+                    "no puede producir un .so Android válido y no participa en esta carrera."
+            )
             CompilerId.TINYCC -> error("TinyCC usa el backend JNI integrado, no un ejecutable externo.")
         }
     }
@@ -117,7 +119,7 @@ object AndroidCompilerBackendFactory {
         ExternalCompilerBackend(CompilerId.ZIG,
             File(toolchainsDirectory, "zig/zig"), workingDirectory, includes, libraries),
         ExternalCompilerBackend(CompilerId.GCC,
-            File(toolchainsDirectory, "gcc/bin/aarch64-linux-android-gcc"), workingDirectory, includes, libraries),
+            File(toolchainsDirectory, "gcc/bin/aarch64-unknown-linux-android-gcc"), workingDirectory, includes, libraries),
         ExternalCompilerBackend(CompilerId.CPROC,
             File(toolchainsDirectory, "cproc/bin/cproc"), workingDirectory, includes, libraries)
     )
