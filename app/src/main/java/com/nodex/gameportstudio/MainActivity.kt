@@ -32,6 +32,15 @@ class MainActivity : Activity() {
     private var tccService: Messenger? = null
     private var tccServiceBound = false
     private var tccTestRunning = false
+    private val tccTimeoutHandler = Handler(Looper.getMainLooper())
+    private val tccTimeoutRunnable = Runnable {
+        if (tccTestRunning) {
+            tccTestRunning = false
+            progressBar.visibility = View.GONE
+            result.text = "ERROR: El test de TinyCC no respondió en 120 segundos."
+            unbindTccService()
+        }
+    }
     private lateinit var progressBar: ProgressBar
     private var portService: Messenger? = null
     private var portServiceBound = false
@@ -42,8 +51,11 @@ class MainActivity : Activity() {
         when (message.what) {
             TccTestService.MSG_SMOKE_TEST_PROGRESS -> {
                 result.text = message.data.getString("result") ?: "Compilando C de prueba…"
+                tccTimeoutHandler.removeCallbacks(tccTimeoutRunnable)
+                tccTimeoutHandler.postDelayed(tccTimeoutRunnable, 120_000L)
             }
             TccTestService.MSG_SMOKE_TEST_RESULT -> {
+                tccTimeoutHandler.removeCallbacks(tccTimeoutRunnable)
                 result.text = message.data.getString("result") ?: "ERROR: TinyCC no devolvió resultado."
                 progressBar.visibility = View.GONE
                 tccTestRunning = false
@@ -68,7 +80,16 @@ class MainActivity : Activity() {
     })
     private val tccConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (service == null) {
+                tccTestRunning = false
+                progressBar.visibility = View.GONE
+                result.text = "ERROR: Binder TinyCC no válido."
+                unbindTccService()
+                return
+            }
             tccService = Messenger(service)
+            tccTimeoutHandler.removeCallbacks(tccTimeoutRunnable)
+            tccTimeoutHandler.postDelayed(tccTimeoutRunnable, 120_000L)
             val request = Message.obtain(null, TccTestService.MSG_RUN_SMOKE_TEST).apply {
                 data = android.os.Bundle().apply { putString("filesPath", filesDir.absolutePath) }
                 replyTo = tccReply
@@ -81,6 +102,7 @@ class MainActivity : Activity() {
             }
         }
         override fun onServiceDisconnected(name: ComponentName?) {
+            tccTimeoutHandler.removeCallbacks(tccTimeoutRunnable)
             tccService = null
             tccTestRunning = false
             result.text = "EL PROCESO DE TINYCC SE HA CERRADO INESPERADAMENTE. GamePort Studio sigue funcionando."
@@ -88,6 +110,7 @@ class MainActivity : Activity() {
             unbindTccService()
         }
         override fun onBindingDied(name: ComponentName?) {
+            tccTimeoutHandler.removeCallbacks(tccTimeoutRunnable)
             tccService = null
             tccTestRunning = false
             result.text = "ERROR: Android ha terminado el enlace con el proceso TinyCC."
@@ -370,6 +393,8 @@ class MainActivity : Activity() {
     private fun runNativeCompilerSmokeTest() {
         if (tccTestRunning) return
         tccTestRunning = true
+        tccTimeoutHandler.removeCallbacks(tccTimeoutRunnable)
+        tccTimeoutHandler.postDelayed(tccTimeoutRunnable, 120_000L)
         progressBar.isIndeterminate = true
         progressBar.visibility = View.VISIBLE
         result.text = "Iniciando proceso independiente para TinyCC ARM64…"
@@ -389,6 +414,7 @@ class MainActivity : Activity() {
     }
 
     private fun unbindTccService() {
+        tccTimeoutHandler.removeCallbacks(tccTimeoutRunnable)
         if (tccServiceBound) {
             try { unbindService(tccConnection) } catch (_: Throwable) {}
             tccServiceBound = false
