@@ -95,6 +95,17 @@ echo "Generating native GB/GBC Android project..."
 "$GBRECOMP_BIN" "${GEN_ARGS[@]}"
 test -d "$OUTPUT/android"
 
+# Patch missing runtime translation units in the pinned upstream Android template.
+python3 - "$OUTPUT/android/app/jni/src/CMakeLists.txt" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+needle = "    ${GBRT_DIR}/src/gbrt.c\n    ${GBRT_DIR}/src/differential.c"
+replacement = "    ${GBRT_DIR}/src/gbrt.c\n    ${GBRT_DIR}/src/gbrt_data_mod.c\n    ${GBRT_DIR}/src/gbrt_hash.c\n    ${GBRT_DIR}/src/gbrt_host_configuration.c\n    ${GBRT_DIR}/src/gbrt_port.c\n    ${GBRT_DIR}/src/gbrt_presentation.c\n    ${GBRT_DIR}/src/gbrt_semantic.c\n    ${GBRT_DIR}/src/differential.c"
+if needle not in s: raise SystemExit("Expected generated Android runtime source list was not found")
+p.write_text(s.replace(needle, replacement, 1))
+PY
+
 echo "Compiling ARM64 Android APK..."
 SDL2_SOURCE_DIR="$SDL2_SOURCE" gradle --no-daemon -p "$OUTPUT/android" :app:assembleDebug
 APK="$OUTPUT/android/app/build/outputs/apk/debug/app-debug.apk"
