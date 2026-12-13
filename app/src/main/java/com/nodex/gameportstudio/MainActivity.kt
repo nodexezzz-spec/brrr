@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.*
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipFile
 
 class MainActivity : Activity() {
     private lateinit var result: TextView
@@ -70,13 +71,29 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun prepareLinkLibraries(): File {
+        val directory = File(filesDir, "gameport-link-libs").apply { mkdirs() }
+        ZipFile(applicationInfo.sourceDir).use { apk ->
+            listOf("libgameport-native.so", "libSDL2.so").forEach { library ->
+                val destination = File(directory, library)
+                val entry = apk.getEntry("lib/arm64-v8a/$library")
+                    ?: error("Falta $library dentro de GamePort Studio.")
+                apk.getInputStream(entry).use { input ->
+                    FileOutputStream(destination).use { output -> input.copyTo(output) }
+                }
+            }
+        }
+        return directory
+    }
+
     private fun runLocalPortPipeline() {
         val bytes = romBytes ?: run { result.text = "Selecciona primero una ROM GB/GBC."; return }
         result.text = "Copiando runtime y preparando recompilador GB + TinyCC…"
         Thread {
             val message = try {
                 copyAssetTree("gameport_gbrt/include", File(filesDir, "gameport-gbrt/include"))
-                runGbRecompilerAndCompile(bytes, selectedName, filesDir.absolutePath, assets, applicationInfo.nativeLibraryDir)
+                val linkLibraries = prepareLinkLibraries()
+                runGbRecompilerAndCompile(bytes, selectedName, filesDir.absolutePath, assets, linkLibraries.absolutePath)
             } catch (e: Throwable) {
                 "ERROR: ${e.message ?: e.javaClass.simpleName}"
             }
