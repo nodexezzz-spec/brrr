@@ -168,11 +168,12 @@ def stageZigOnDevice = tasks.register('stageZigOnDevice') {
             def src = new File(apiLibs, n); if (!src.isFile()) throw new GradleException("Missing NDK ARM64 API26 file: ${src}")
             copy { from src; into new File(assets, 'gameport_cckit/sysroot/usr/lib/aarch64-linux-android/26') }
         }
-        def clangVersionDir = fileTree(new File(host, 'lib/clang')).matching { include '**/include/stddef.h' }.files
-        if (clangVersionDir.empty) throw new GradleException('NDK Clang builtin headers not found')
-        def clangInclude = clangVersionDir.first().parentFile
-        copy { from clangInclude; into new File(assets, 'gameport_cckit/clang/include') }
-        def builtins = new File(clangInclude.parentFile, 'lib/linux/libclang_rt.builtins-aarch64-android.a')
+        def zigClangInclude = new File(extracted, 'lib/include')
+        if (!new File(zigClangInclude, 'stddef.h').isFile()) throw new GradleException('Zig 0.17.0 Clang builtin headers not found')
+        copy { from zigClangInclude; into new File(assets, 'gameport_cckit/clang/include') }
+        def clangVersionDir = fileTree(new File(host, 'lib/clang')).matching { include '**/lib/linux/libclang_rt.builtins-aarch64-android.a' }.files
+        if (clangVersionDir.empty) throw new GradleException('NDK ARM64 Android compiler builtins not found')
+        def builtins = clangVersionDir.first()
         if (!builtins.isFile()) throw new GradleException("Missing ARM64 Android compiler builtins: ${builtins}")
         copy { from builtins; into new File(assets, 'gameport_cckit/clang/lib') }
         logger.lifecycle("Zig 0.17.0 ARM64 compiler + NDK API26 sysroot staged")
