@@ -153,7 +153,11 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         const fs::path tccRuntime = base / "gameport-tcc";
         const fs::path tccLib = tccRuntime / "lib";
         fs::create_directories(tccLib);
-        atcc_set_libtcc1_dest_path(tccLib.c_str());
+        // libtcc_ext expects DEST_PATH to end in a separator when it checks
+        // for the existing libtcc1 archive (it concatenates the filename).
+        std::string tccLibPath = tccLib.string();
+        if (tccLibPath.empty() || tccLibPath.back() != '/') tccLibPath.push_back('/');
+        atcc_set_libtcc1_dest_path(tccLibPath.c_str());
         atcc_set_libtcc1_obj_path(tccLib.c_str());
         atcc_set_error_func(nullptr, tccError);
         if (atcc_build_libtcc1() != 0)
