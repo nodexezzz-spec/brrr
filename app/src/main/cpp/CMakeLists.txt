@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(gameport_native LANGUAGES C CXX)
 
+# Static runtime/compiler archives are linked into shared Android libraries.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 include(FetchContent)
 
 # SDL2 is built for Android ARM64 as part of GamePort Studio. This ensures
