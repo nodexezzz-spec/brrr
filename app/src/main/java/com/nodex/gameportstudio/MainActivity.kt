@@ -128,7 +128,8 @@ class MainActivity : Activity() {
             portService = null
             portBuildRunning = false
             progressBar.visibility = View.GONE
-            result.text = "El proceso nativo de compilación se ha cerrado. GamePort Studio sigue abierto; no se ha generado ningún APK."
+            val diagnostic = readNativeBuildDiagnostic()
+            result.text = "El proceso nativo de compilación se ha cerrado.\n$diagnostic\nGamePort Studio sigue abierto; no se ha generado ningún APK."
             unbindPortService()
         }
 
@@ -136,7 +137,8 @@ class MainActivity : Activity() {
             portService = null
             portBuildRunning = false
             progressBar.visibility = View.GONE
-            result.text = "Android ha terminado el enlace con el proceso de compilación. La app principal sigue funcionando."
+            val diagnostic = readNativeBuildDiagnostic()
+            result.text = "Android ha terminado el enlace con el proceso de compilación.\n$diagnostic\nLa app principal sigue funcionando."
             unbindPortService()
         }
     }
@@ -244,6 +246,16 @@ class MainActivity : Activity() {
             nativeLoadError = "${e.javaClass.simpleName}: ${e.message ?: "sin detalle"}"
             result.text = "ERROR CARGANDO EL MOTOR NATIVO\\n$nativeLoadError"
             false
+        }
+    }
+
+    private fun readNativeBuildDiagnostic(): String {
+        val report = File(filesDir, "gameport-native-status.txt")
+        val detail = try { if (report.isFile) report.readText().trim() else "" } catch (_: Exception) { "" }
+        return when {
+            detail.startsWith("NATIVE_CRASH:") -> "Diagnóstico: $detail"
+            detail.isNotBlank() -> "Última etapa registrada: $detail. El cierre pudo ser un fallo nativo o una terminación por memoria."
+            else -> "No se pudo recuperar la última etapa del compilador."
         }
     }
 
