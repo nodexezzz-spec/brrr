@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Check private repository and payload markers
+      - name: Check private repository and request
         env:
           REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
           ISSUE_BODY: ${{ github.event.issue.body }}
@@ -26,7 +26,10 @@ jobs:
           test "$REPOSITORY_PRIVATE" = "true" || { echo "Refusing to process ROM data in a public repository."; exit 1; }
           python3 - <<'PY'
           import os, sys
-          body = os.environ.get("ISSUE_BODY") or ""
+          body = (os.environ.get("ISSUE_BODY") or "").strip()
+          if body == "GAMEPORT_SYNTHETIC_TEST":
+              print("Synthetic homebrew smoke-test requested.")
+              sys.exit(0)
           start, end = "<!-- GAMEPORT_ROM_START -->", "<!-- GAMEPORT_ROM_END -->"
           if body.count(start) != 1 or body.count(end) != 1 or body.index(start) >= body.index(end):
               print("Missing or invalid ROM payload markers.")
@@ -67,28 +70,50 @@ jobs:
           git clone --depth 1 --branch release-2.30.11 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
           test -f "$RUNNER_TEMP/SDL2/CMakeLists.txt"
 
-      - name: Decode private ROM payload
+      - name: Prepare and validate ROM
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
         run: |
           python3 - <<'PY'
           import base64, gzip, os, pathlib, sys
-          body = os.environ.get("ISSUE_BODY") or ""
-          payload = body.split("<!-- GAMEPORT_ROM_START -->", 1)[1].split("<!-- GAMEPORT_ROM_END -->", 1)[0].strip()
-          try:
-              raw = gzip.decompress(base64.b64decode(payload, validate=True))
-          except Exception as exc:
-              raise SystemExit(f"Could not decode compressed ROM payload: {exc}")
+          body = (os.environ.get("ISSUE_BODY") or "").strip()
+          if body == "GAMEPORT_SYNTHETIC_TEST":
+              raw = bytearray(32 * 1024)
+              # Minimal original homebrew test cartridge: jump over the header, then idle.
+              raw[0x100:0x103] = bytes((0xC3, 0x50, 0x01))
+              raw[0x104:0x134] = bytes((
+                  0xCE,0xED,0x66,0x66,0xCC,0x0D,0x00,0x0B,0x03,0x73,0x00,0x83,
+                  0x00,0x0C,0x00,0x0D,0x00,0x08,0x11,0x1F,0x88,0x89,0x00,0x0E,
+                  0xDC,0xCC,0x6E,0xE6,0xDD,0xDD,0xD9,0x99,0xBB,0xBB,0x67,0x63,
+                  0x6E,0x0E,0xEC,0xCC,0xDD,0xDC,0x99,0x9F,0xBB,0xB9,0x33,0x3E))
+              raw[0x134:0x13C] = b"PORTTEST"
+              raw[0x143] = 0x00
+              raw[0x147] = 0x00
+              raw[0x148] = 0x00
+              raw[0x149] = 0x00
+              raw[0x150:0x152] = bytes((0x18, 0xFE))
+              checksum = 0
+              for byte in raw[0x134:0x14D]:
+                  checksum = (checksum - byte - 1) & 0xFF
+              raw[0x14D] = checksum
+              print("Generated original 32 KiB synthetic Game Boy test ROM.")
+          else:
+              start, end = "<!-- GAMEPORT_ROM_START -->", "<!-- GAMEPORT_ROM_END -->"
+              payload = body.split(start, 1)[1].split(end, 1)[0].strip()
+              try:
+                  raw = bytearray(gzip.decompress(base64.b64decode(payload, validate=True)))
+              except Exception as exc:
+                  raise SystemExit(f"Could not decode compressed ROM payload: {exc}")
           if len(raw) < 0x150 or raw[0x104:0x107] != bytes((0xCE, 0xED, 0x66)):
               raise SystemExit("Input is not a valid Game Boy / Game Boy Color ROM image.")
           checksum = 0
           for byte in raw[0x134:0x14D]:
               checksum = (checksum - byte - 1) & 0xFF
           if checksum != raw[0x14D]:
-              raise SystemExit("Game Boy header checksum is invalid; refusing to build a damaged or unsupported file.")
+              raise SystemExit("Game Boy header checksum is invalid.")
           out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "user-game.gb"
           out.write_bytes(raw)
-          print(f"ROM validated ({len(raw)} bytes). The ROM will not be uploaded as an artifact or committed.")
+          print(f"ROM validated ({len(raw)} bytes). ROM is not uploaded as an artifact or committed.")
           PY
 
       - name: Generate and compile native Android port
@@ -124,6 +149,6 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: "Build request processed. The uploaded ROM payload has been cleared from this issue.",
+              body: "Build request processed. Any ROM payload has been cleared from this issue.",
               state: "closed"
             });
