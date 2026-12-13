@@ -4,66 +4,34 @@ Android project focused on creating genuine native game ports, not packaging a t
 
 ## Current development status
 
-**Prototype 0.7.0 — automatic ROM routing for GB, GBC and GBA.**
+**The on-device GB/TinyCC builder is an experimental development branch, not a proven universal converter.**
 
-- Android app imports and inspects GB, GBC and GBA ROM headers, including the GBA header complement byte.\n- `tools/build-native-rom.sh` detects the console from the cartridge header (not a title allowlist or filename extension) and dispatches to the matching backend.
-- **GB / GBC:** integrated build path based on the MIT-licensed [GB Recompiled](https://github.com/arcanite24/gb-recompiled) static recompiler. It generates C code and can generate a single-ROM Android project.
-- **GBA:** the maintained [GBARecomp](https://github.com/mstan/gbarecomp) engine is pinned at `native/gbarecomp`.
-- The shared GBA Android launcher UI is pinned at `native/recomp-ui`.
-- `ports/rkanoid` is the first title-specific GBA integration, using the MIT-licensed @rkanoid Modern homebrew as a test target.
+The current implementation work on `on-device-tcc-spike` integrates GB Recompiled, TinyCC, SDL2 and a standalone player APK template. The app is intended to compile generated GB game C code locally and package a separate APK without uploading ROMs or requiring a GitHub token.
 
-**Important:** this is not yet a universal one-click converter built into the Android app. The app currently inspects ROM headers; the GB/GBC Android APK is generated with the local build script below. The GB/GBC recompiler is experimental and may use interpreter fallback for code paths it has not statically compiled. Every generated game needs compatibility and device testing. The GBA sample remains title-specific and other games need their own runtime integration.
+**Important:** A previous README described a different ROM-inspection / multi-console prototype. The current on-device TinyCC experiment is documented separately in [docs/ON_DEVICE_TCC_STATUS.md](docs/ON_DEVICE_TCC_STATUS.md). Do not assume the old GBA or GBC claims apply to this experimental branch.
 
-## Automatic three-console ROM routing\n\nUse the unified script to detect the cartridge system automatically:\n\n```bash\nbash tools/build-native-rom.sh --rom /path/to/game.rom --output "$PWD/build/game-port" --sdl2-source /path/to/SDL\n```\n\nIt routes GB/GBC to the Android APK generator and GBA to native C++ recompilation. The extension is not used as the system identifier; the internal header is. See [ROM compatibility](docs/ROM_COMPATIBILITY.md) for requirements and limitations.\n\n## GB / GBC Android APK
+### What has been verified
 
-The [GB/GBC native recompiler workflow](https://github.com/nodexezzz-spec/brrr/actions/workflows/gb-gbc-recompiler.yml) builds the pinned upstream compiler and runs its regression tests.
+- GitHub Actions can build the Android app and SDL2 player template.
+- TinyCC and GBRT development assets are packaged in the app.
+- The downloaded diagnostic APK has valid ZIP structure and contains ARM64 SDL2/runtime libraries.
+- CI verifies the expected TinyCC assets.
 
-Requirements: CMake, Ninja, C/C++ compiler, Python 3, Git, Java 17, Gradle, Android SDK/NDK, and an SDL2 source checkout.
+### What has NOT been verified yet
 
-To build a game from a local ROM you are authorized to use:
+- A real device successfully starting this app.
+- Compiling a real ROM on-device into a working native shared library.
+- Generating, installing and running a game-specific APK end-to-end.
+- GBC support, universal compatibility, or a working Game Boy touch overlay.
 
-```bash
-export ANDROID_HOME="$HOME/Android/Sdk"
-export SDL2_SOURCE_DIR="/path/to/SDL"
-bash tools/build-gb-android-port.sh \
-  --rom "/path/to/your-game.gb" \
-  --output "$PWD/build/my-gb-port" \
-  --package "com.example.mygbport" \
-  --app-name "My GB Port"
-```
+The user reported that previous builds closed immediately. A diagnostic build now records uncaught Java/Kotlin exceptions and offers the report on the next launch. Native crashes may still require Android Logcat/tombstone diagnostics.
 
-The generated APK is at:
+## On-device GB builder
 
-```text
-build/my-gb-port/android/app/build/outputs/apk/debug/app-debug.apk
-```
+See [On-device TinyCC status and test record](docs/ON_DEVICE_TCC_STATUS.md) for the architecture, pinned dependencies, workflow run, APK artifact, verification results and remaining blockers.
 
-The ROM and generated project stay on your machine. The script does not upload ROMs or generated game code to GitHub. See [GB/GBC Android guide](docs/GB_GBC_ANDROID.md) for details and limitations.
+The relevant code and workflow are in the `on-device-tcc-spike` branch. APKs are published as GitHub Actions artifacts rather than committed as binary files in the source tree. Artifacts expire according to GitHub's retention policy.
 
-## GBA native compiler
+## ROMs and licensing
 
-The [GBA native recompiler workflow](https://github.com/nodexezzz-spec/brrr/actions/workflows/gba-recompiler.yml) builds the pinned engine and publishes the compiler binary as a short-lived artifact.
-
-To build locally:
-
-```bash
-git clone --recurse-submodules https://github.com/nodexezzz-spec/brrr.git
-cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
-```
-
-To generate and compile native C++ from a GBA image:
-
-```bash
-tools/build-native-port.sh --rom /path/to/game.gba --output /path/to/game-native
-```
-
-The generated static library is not a complete playable game; host/runtime integration remains required. GBARecomp is PolyForm Noncommercial 1.0.0, so observe its license before using or distributing builds.
-
-## Android app APK
-
-The **Build GamePort Studio APK** workflow builds the Android ROM-inspector app. Download its GamePort-Studio-debug artifact from GitHub Actions. This utility APK does not itself compile arbitrary ROMs into game APKs yet.
-
-## Licensing and ROM safety
-
-Read the license of the engine and every game-specific project before building or distributing anything. Use only ROMs and assets you are authorized to use. Never commit commercial ROMs, generated ROM-derived code, or copyrighted game assets, and do not upload them to public CI artifacts.
+Use only ROMs and assets you are authorized to use. Do not commit commercial ROMs, generated ROM-derived code, private signing keys, or copyrighted game assets. Respect the license of every upstream engine and dependency.
