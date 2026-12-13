@@ -73,16 +73,16 @@ internal object ApkPortBuilder {
                             libraryFound = true
                             library.readBytes()
                         }
-                        else -> null
+                        else -> {
+                            val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                            patchPackageId(bytes, packageId, required = false)
+                        }
                     }
                     val newEntry = ZipEntry(name)
                     newEntry.time = 0L
                     out.putNextEntry(newEntry)
-                    if (replacement != null) {
-                        out.write(replacement)
-                    } else {
-                        zip.getInputStream(entry).use { it.copyTo(out) }
-                    }
+                    out.write(replacement)
+
                     out.closeEntry()
                 }
             }
@@ -91,25 +91,30 @@ internal object ApkPortBuilder {
         require(libraryFound) { "La plantilla no contiene libmain.so para sustituir." }
     }
 
-    private fun patchPackageId(manifest: ByteArray, packageId: String): ByteArray {
-        val oldBytes = TEMPLATE_PACKAGE.toByteArray(Charsets.UTF_8)
-        val newBytes = packageId.toByteArray(Charsets.UTF_8)
-        require(oldBytes.size == newBytes.size)
-        val result = manifest.copyOf()
-        var index = 0
+    private fun patchPackageId(source: ByteArray, packageId: String, required: Boolean = true): ByteArray {
+        val result = source.copyOf()
         var replacements = 0
-        while (index <= result.size - oldBytes.size) {
-            var match = true
-            for (i in oldBytes.indices) {
-                if (result[index + i] != oldBytes[i]) { match = false; break }
+        val encodings = listOf(Charsets.UTF_8, Charsets.UTF_16LE)
+        for (charset in encodings) {
+            val oldBytes = TEMPLATE_PACKAGE.toByteArray(charset)
+            val newBytes = packageId.toByteArray(charset)
+            require(oldBytes.size == newBytes.size)
+            var index = 0
+            while (index <= result.size - oldBytes.size) {
+                var match = true
+                for (i in oldBytes.indices) {
+                    if (result[index + i] != oldBytes[i]) { match = false; break }
+                }
+                if (match) {
+                    System.arraycopy(newBytes, 0, result, index, newBytes.size)
+                    replacements++
+                    index += oldBytes.size
+                } else index++
             }
-            if (match) {
-                System.arraycopy(newBytes, 0, result, index, newBytes.size)
-                replacements++
-                index += oldBytes.size
-            } else index++
         }
-        require(replacements > 0) { "No se pudo actualizar el identificador de paquete de la plantilla." }
+        if (required) require(replacements > 0) {
+            "No se pudo actualizar el identificador de paquete de la plantilla."
+        }
         return result
     }
 
@@ -149,6 +154,7 @@ internal object ApkPortBuilder {
             .build()
             .sign()
 
+        if (output.exists()) output.delete()
         val verification = ApkVerifier.Builder(output).build().verify()
         require(verification.isVerified) {
             "Android no aceptaría el APK firmado: " + verification.errors.joinToString("; ")
