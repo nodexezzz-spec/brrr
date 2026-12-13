@@ -2,11 +2,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENGINE="$ROOT/native/gbarecomp"
-ROM="" OUT="" CONFIG="" SYMBOLS=""
+ROM="" OUT="" CONFIG="" SYMBOLS="" COMPILE=0
 usage() {
 cat <<'EOF'
 GamePort Studio — native GBA static recompilation
-Usage: tools/recompile-gba.sh --rom /path/game.gba --output /path/output [--config game.toml] [--symbols symbols.tsv]
+Usage: tools/recompile-gba.sh --rom /path/game.gba --output /path/output [--config game.toml] [--symbols symbols.tsv] [--compile]
 Generates native C++ from a GBA image. It is not a complete playable Android port.
 EOF
 }
@@ -16,6 +16,7 @@ while [[ $# -gt 0 ]]; do
   --output) OUT="${2:?}"; shift 2 ;;
   --config) CONFIG="${2:?}"; shift 2 ;;
   --symbols) SYMBOLS="${2:?}"; shift 2 ;;
+  --compile) COMPILE=1; shift ;;
   -h|--help) usage; exit 0 ;;
   *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
  esac
@@ -43,5 +44,14 @@ test -s "$OUT/generated/dispatch_table.cpp"
 compgen -G "$OUT/generated/recompiled_*.cpp" >/dev/null
 test -s "$OUT/CMakeLists.txt"
 test -s "$OUT/gbarecomp-project.json"
-echo "SUCCESS: native GBA C++ sources generated at $OUT"
-echo "NEXT: integrate gbarecomp_game with a title-specific GBARecomp host/runtime."
+if [[ "$COMPILE" -eq 1 ]]; then
+ cmake -S "$OUT" -B "$OUT/build" -DCMAKE_BUILD_TYPE=Release
+ cmake --build "$OUT/build" --parallel 2
+ LIB="$(find "$OUT/build" -type f \( -name 'libgbarecomp_game.a' -o -name 'gbarecomp_game.lib' \) | head -n 1)"
+ [[ -n "$LIB" && -s "$LIB" ]] || { echo "Generated C++ did not produce gbarecomp_game static library." >&2; exit 1; }
+ echo "SUCCESS: generated native cartridge library: $LIB"
+ echo "NEXT: link this library into a title-specific Android host using native/gbarecomp/platform/android."
+else
+ echo "SUCCESS: native GBA C++ sources generated at $OUT"
+ echo "NEXT: use --compile to build the static library, then integrate it with a title-specific GBARecomp host/runtime."
+fi
