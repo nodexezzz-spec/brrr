@@ -19,3 +19,15 @@ The existing production GB recompiler still calls TinyCC directly. It must not b
 
 ## Required backend acceptance test
 Each backend must compile the same small C fixture to an Android ARM64 `.so`, link against the same GamePort/SDL2 runtime contract, pass ELF64 little-endian ET_DYN EM_AARCH64 validation, and be load-tested in the isolated process. Only then should it be enabled in the race.
+
+
+## External process backend implementation (new)
+`ExternalCompilerBackend.kt` now contains actual process launchers for Clang, Zig, GCC and cproc. They use separate output directories, compile the same source list, enforce a timeout/cancellation check, collect compiler output, and reject results unless the file is ELF64 little-endian ET_DYN for AArch64. They do not silently substitute one compiler for another.
+
+Expected app-private executable locations:
+- `filesDir/toolchains/clang/bin/clang`
+- `filesDir/toolchains/zig/zig`
+- `filesDir/toolchains/gcc/bin/aarch64-linux-android-gcc`
+- `filesDir/toolchains/cproc/bin/cproc`
+
+**Still not complete:** those binaries are not packaged/downloaded by this commit, and this process-backend factory is not yet connected to the native ROM code-generation path. TinyCC remains the existing JNI backend and has not yet been adapted as the fifth concurrent participant. Until those integration steps and device smoke tests pass, the app must report the missing backends as unavailable rather than claim five-way compilation.
