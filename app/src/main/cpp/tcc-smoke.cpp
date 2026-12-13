@@ -63,8 +63,8 @@ Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
             return toJava(env, "ERROR: atcc_new no pudo crear el compilador.");
 
         const char* source =
-            "static int add_values(int a, int b) { return a + b; }\\n"
-            "int gameport_smoke_test(void) { return add_values(19, 23); }\\n";
+            "static int add_values(int a, int b) { return a + b; }\n"
+            "int gameport_smoke_test(void) { return add_values(19, 23); }\n";
         const fs::path objectPath = runtimeDir / "smoke-test.o";
         std::string failure;
 
@@ -95,9 +95,9 @@ Java_com_nodex_gameportstudio_TccTestService_runTccSmokeTest(
 
         tccLog("Smoke 5/5: objeto ELF64 ET_REL AArch64 verificado");
         return toJava(env,
-            "TINYCC ARM64 OK\\n"
-            "Runtime libtcc1 preparado.\\n"
-            "C compilado a objeto ELF64 ET_REL AArch64.\\n"
+            "TINYCC ARM64 OK\n"
+            "Runtime libtcc1 preparado.\n"
+            "C compilado a objeto ELF64 ET_REL AArch64.\n"
             "Prueba del compilador core completada; no verifica el enlace del runtime SDL2 del juego.");
     } catch (const std::exception& e) {
         if (state) tcc_delete(state);
