@@ -7,6 +7,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
 import android.content.res.AssetManager
 import android.graphics.Color
 import android.net.Uri
@@ -25,26 +29,28 @@ class MainActivity : Activity() {
     private var romBytes: ByteArray? = null
     private var pendingApkFile: File? = null
     private var nativeLoadError: String? = null
-    private var tccService: TccTestService.LocalBinder? = null
+    private var tccService: Messenger? = null
     private var tccServiceBound = false
     private var tccTestRunning = false
+    private val tccReply = Messenger(Handler(Looper.getMainLooper()) { message ->
+        result.text = message.data.getString("result") ?: "ERROR: TinyCC no devolvió resultado."
+        tccTestRunning = false
+        unbindTccService()
+        true
+    })
     private val tccConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            tccService = service as? TccTestService.LocalBinder
-            if (tccService == null) {
-                tccTestRunning = false
-                result.text = "ERROR: No se pudo conectar con el proceso aislado de TinyCC."
-                return
+            tccService = Messenger(service)
+            val request = Message.obtain(null, TccTestService.MSG_RUN_SMOKE_TEST).apply {
+                data = android.os.Bundle().apply { putString("filesPath", filesDir.absolutePath) }
+                replyTo = tccReply
             }
-            Thread {
-                val message = try { tccService?.runSmokeTest(filesDir.absolutePath) ?: "ERROR: Servicio TinyCC no disponible." }
-                catch (e: Throwable) { "ERROR en servicio TinyCC: ${e.message ?: e.javaClass.simpleName}" }
-                runOnUiThread {
-                    result.text = message
-                    tccTestRunning = false
-                    unbindTccService()
-                }
-            }.start()
+            try { tccService?.send(request) }
+            catch (e: Throwable) {
+                tccTestRunning = false
+                result.text = "ERROR enviando prueba al proceso TinyCC: ${e.message ?: e.javaClass.simpleName}"
+                unbindTccService()
+            }
         }
         override fun onServiceDisconnected(name: ComponentName?) {
             tccService = null
