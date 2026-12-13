@@ -31,9 +31,13 @@ internal object ApkPortBuilder {
     private const val TEMPLATE_PACKAGE = "com.nodex.gp00000000"
 
     fun build(context: Context, linkedLibrary: File, rom: ByteArray, output: File): String {
-        require(linkedLibrary.isFile && linkedLibrary.length() > 4096) {
-            "No se encontró la biblioteca ARM64 enlazada."
+        require(linkedLibrary.isFile) {
+            "No se generó libmain.so. Ruta esperada: ${linkedLibrary.absolutePath}"
         }
+        require(linkedLibrary.length() > 4096) {
+            "libmain.so existe pero está incompleta: ${linkedLibrary.length()} bytes en ${linkedLibrary.absolutePath}"
+        }
+        requireArm64Elf(linkedLibrary.readBytes(), "La biblioteca ARM64 generada por TinyCC")
         val packageId = packageId(rom)
         val work = File(context.filesDir, "apk-build").apply { mkdirs() }
         val template = File(work, "player-template.apk")
