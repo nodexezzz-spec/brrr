@@ -31,3 +31,64 @@ android {
         }
     }
 }
+
+
+// Stage TinyCC's Android headers and ARM64 helper sources before AGP merges
+// assets. CMake configure runs too late for merge*Assets on some AGP versions,
+// so this task owns the packaging order and uses the exact pinned source.
+def tinyccCommit = '09a037a7d1f8de9fc1aba3baeb37a017132ba1f3'
+def tinyccGeneratedAssets = layout.buildDirectory.dir('generated/tinyccAssets')
+android.sourceSets.main.assets.srcDir(tinyccGeneratedAssets)
+
+def stageTinyCCAssets = tasks.register('stageTinyCCAssets') {
+    outputs.dir(tinyccGeneratedAssets)
+    doLast {
+        def destination = tinyccGeneratedAssets.get().asFile
+        def zipFile = new File(layout.buildDirectory.get().asFile, "libtcc-cmake-${tinyccCommit}.zip")
+        destination.mkdirs()
+        if (!zipFile.exists()) {
+            ant.get(src: "https://codeload.github.com/Alex2804/libtcc-cmake/zip/${tinyccCommit}", dest: zipFile)
+        }
+        def archive = zipTree(zipFile)
+        copy {
+            from(archive) {
+                include '*/runtime/android/include/**'
+                eachFile { details ->
+                    def marker = 'runtime/android/include/'
+                    details.path = details.path.substring(details.path.indexOf(marker) + marker.length())
+                }
+                includeEmptyDirs = false
+            }
+            into new File(destination, 'gameport_tcc/include')
+        }
+        copy {
+            from(archive) {
+                include '*/extension/runtime/libtcc1_src/**'
+                eachFile { details ->
+                    def marker = 'extension/runtime/libtcc1_src/'
+                    details.path = details.path.substring(details.path.indexOf(marker) + marker.length())
+                }
+                includeEmptyDirs = false
+            }
+            into new File(destination, 'gameport_tcc/libtcc1_src')
+        }
+        def required = [
+            new File(destination, 'gameport_tcc/include/stdio.h'),
+            new File(destination, 'gameport_tcc/include/stdint.h'),
+            new File(destination, 'gameport_tcc/libtcc1_src/lib-arm64.c')
+        ]
+        required.each { file ->
+            if (!file.isFile() || file.length() == 0) {
+                throw new GradleException("Missing TinyCC runtime asset: ${file}")
+            }
+        }
+        logger.lifecycle("TinyCC assets staged: ${destination}")
+    }
+}
+
+// Make staging a hard prerequisite for every Android variant's asset merge.
+tasks.configureEach { task ->
+    if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
+        task.dependsOn(stageTinyCCAssets)
+    }
+}
