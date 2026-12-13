@@ -4,9 +4,9 @@ Android project focused on creating genuine native game ports, not packaging a t
 
 ## Current development status
 
-**Prototype 0.6.0 — separate native recompilation paths for GB/GBC and GBA.**
+**Prototype 0.7.0 — automatic ROM routing for GB, GBC and GBA.**
 
-- Android app imports and inspects GB, GBC and GBA ROM headers.
+- Android app imports and inspects GB, GBC and GBA ROM headers, including the GBA header complement byte.\n- `tools/build-native-rom.sh` detects the console from the cartridge header (not a title allowlist or filename extension) and dispatches to the matching backend.
 - **GB / GBC:** integrated build path based on the MIT-licensed [GB Recompiled](https://github.com/arcanite24/gb-recompiled) static recompiler. It generates C code and can generate a single-ROM Android project.
 - **GBA:** the maintained [GBARecomp](https://github.com/mstan/gbarecomp) engine is pinned at `native/gbarecomp`.
 - The shared GBA Android launcher UI is pinned at `native/recomp-ui`.
@@ -14,7 +14,7 @@ Android project focused on creating genuine native game ports, not packaging a t
 
 **Important:** this is not yet a universal one-click converter built into the Android app. The app currently inspects ROM headers; the GB/GBC Android APK is generated with the local build script below. The GB/GBC recompiler is experimental and may use interpreter fallback for code paths it has not statically compiled. Every generated game needs compatibility and device testing. The GBA sample remains title-specific and other games need their own runtime integration.
 
-## GB / GBC Android APK
+## Automatic three-console ROM routing\n\nUse the unified script to detect the cartridge system automatically:\n\n```bash\ntools/build-native-rom.sh --rom /path/to/game.rom --output "$PWD/build/game-port" --sdl2-source /path/to/SDL\n```\n\nIt routes GB/GBC to the Android APK generator and GBA to native C++ recompilation. The extension is not used as the system identifier; the internal header is. See [ROM compatibility](docs/ROM_COMPATIBILITY.md) for requirements and limitations.\n\n## GB / GBC Android APK
 
 The [GB/GBC native recompiler workflow](https://github.com/nodexezzz-spec/brrr/actions/workflows/gb-gbc-recompiler.yml) builds the pinned upstream compiler and runs its regression tests.
 
