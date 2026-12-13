@@ -70,9 +70,7 @@ internal object ApkPortBuilder {
                     FileOutputStream(placeholder).use { input.copyTo(it) }
                 }
             }
-            require(placeholder.length() > 4096) {
-                "La biblioteca placeholder de la plantilla está vacía o es demasiado pequeña."
-            }
+            requireArm64Elf(placeholder.readBytes(), "La biblioteca placeholder de la plantilla")
 
             // The builder only hashes ROM bytes for a package ID; this fixture
             // deliberately does not pretend to be a valid or playable ROM.
@@ -94,9 +92,8 @@ internal object ApkPortBuilder {
                 }
                 val nativeEntry = apk.getEntry("lib/arm64-v8a/libmain.so")
                     ?: error("El APK generado no contiene libmain.so.")
-                require(nativeEntry.size > 4096) {
-                    "La biblioteca nativa no se empaquetó correctamente."
-                }
+                val packedLibrary = apk.getInputStream(nativeEntry).use { it.readBytes() }
+                requireArm64Elf(packedLibrary, "La biblioteca nativa empaquetada")
             }
             return "GENERADOR APK: OK\n" +
                 "Plantilla SDL2: leída\n" +
@@ -109,6 +106,17 @@ internal object ApkPortBuilder {
         } finally {
             work.deleteRecursively()
         }
+    }
+
+    private fun requireArm64Elf(bytes: ByteArray, description: String) {
+        require(bytes.size >= 64) { "$description está vacía o truncada (${bytes.size} bytes)." }
+        require(bytes[0] == 0x7f.toByte() && bytes[1] == 'E'.code.toByte() &&
+            bytes[2] == 'L'.code.toByte() && bytes[3] == 'F'.code.toByte()) {
+            "$description no tiene una cabecera ELF válida."
+        }
+        require(bytes[4] == 2.toByte()) { "$description no es ELF de 64 bits." }
+        val machine = (bytes[18].toInt() and 0xff) or ((bytes[19].toInt() and 0xff) shl 8)
+        require(machine == 183) { "$description no es ARM64/AArch64 (e_machine=$machine)." }
     }
 
     private fun packageId(rom: ByteArray): String {
