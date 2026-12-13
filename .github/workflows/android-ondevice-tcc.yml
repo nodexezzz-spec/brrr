@@ -42,6 +42,8 @@ jobs:
           NDK_READelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           unzip -p "$APK" lib/arm64-v8a/libgameport-native.so > /tmp/libgameport-native.so
           "$NDK_READelf" -d /tmp/libgameport-native.so | grep -F 'Shared library: [libSDL2.so]'
+          "$NDK_READelf" -Ws /tmp/libgameport-native.so | grep -F 'gb_context_create'
+          "$NDK_READelf" -Ws /tmp/libgameport-native.so | grep -F 'gb_platform_init'
           grep -Fxq 'assets/gameport-player-template.apk' apk-contents.txt
           unzip -p "$APK" assets/gameport-player-template.apk > /tmp/player-template.apk
           unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libmain.so'
