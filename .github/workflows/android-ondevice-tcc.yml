@@ -28,7 +28,8 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           unzip -l "$APK" | grep 'lib/arm64-v8a/libgameport-native.so'
-          unzip -l "$APK" | grep 'lib/arm64-v8a/liblibtcc.so'
+          unzip -l "$APK" | grep 'assets/gameport_tcc/include/stdio.h'
+          unzip -l "$APK" | grep 'assets/gameport_tcc/libtcc1_src/lib-arm64.c'
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.10.0-TinyCC-spike
