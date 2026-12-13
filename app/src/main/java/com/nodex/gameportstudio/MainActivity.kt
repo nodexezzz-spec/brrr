@@ -36,6 +36,12 @@ class MainActivity : Activity() {
             setOnClickListener { runNativeCompilerSmokeTest() }
         }, matchWrap())
         page.addView(label("Compilación local GB → ARM64 + SDL2. Genera un APK independiente firmado en el dispositivo.",12f,Color.rgb(184,160,220),false))
+        page.addView(space(8))
+        page.addView(Button(this).apply {
+            text = "PROBAR GENERADOR DE APK"
+            setOnClickListener { runApkBuilderSmokeTest() }
+        }, matchWrap())
+        page.addView(label("Comprueba por separado la plantilla, el empaquetado, la firma local y la verificación del APK, sin necesitar una ROM recompilada.",12f,Color.rgb(184,160,220),false))
         page.addView(space(18))
         page.addView(label("1. Selecciona una ROM GB o GBC",17f,Color.WHITE,true))
         page.addView(Button(this).apply { text="SELECCIONAR ROM"; setOnClickListener { openRomPicker() } },matchWrap())
@@ -158,6 +164,18 @@ class MainActivity : Activity() {
                     }
                 }
             }
+        }.start()
+    }
+
+    private fun runApkBuilderSmokeTest() {
+        result.text = "Probando plantilla, empaquetado ZIP, firma y verificación del APK…"
+        Thread {
+            val message = try {
+                ApkPortBuilder.selfTest(this)
+            } catch (e: Throwable) {
+                "ERROR en la prueba del generador APK: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread { result.text = message }
         }.start()
     }
 
