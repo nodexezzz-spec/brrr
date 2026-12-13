@@ -5,3 +5,11 @@
 [submodule "native/gbarecomp"]
 	path = native/gbarecomp
 	url = https://github.com/mstan/gbarecomp.git
+
+[submodule "native/recomp-ui"]
+	path = native/recomp-ui
+	url = https://github.com/mstan/recomp-ui.git
+
+[submodule "test-games/gbadev"]
+	path = test-games/gbadev
+	url = https://github.com/benoror/gbadev.git
