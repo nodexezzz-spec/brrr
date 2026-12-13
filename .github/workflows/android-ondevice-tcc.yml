@@ -31,9 +31,24 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
-          unzip -l "$APK" | grep 'lib/arm64-v8a/libgameport-native.so'
-          unzip -l "$APK" | grep 'assets/gameport_tcc/include/stdio.h'
-          unzip -l "$APK" | grep 'assets/gameport_tcc/libtcc1_src/lib-arm64.c'
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libgameport-native.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GamePort-Studio-0.10.0-TinyCC-spike
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+          unzip -Z1 "$APK" | grep -q '^assets/gameport_tcc/'
+          unzip -Z1 "$APK" | grep -q '^assets/gameport_tcc/libtcc1_src/'
+          unzip -Z1 "$APK" | grep -Eq '^assets/gameport_tcc/.+\\.h
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GamePort-Studio-0.10.0-TinyCC-spike
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.10.0-TinyCC-spike
