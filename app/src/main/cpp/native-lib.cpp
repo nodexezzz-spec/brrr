@@ -81,8 +81,8 @@ Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
         if (!state) return toJava(env, "ERROR: atcc_new no pudo crear el compilador. " + errors());
 
         const char* source =
-            "static int add_values(int a, int b) { return a + b; }\\n"
-            "int gameport_smoke_test(void) { return add_values(19, 23); }\\n";
+            "static int add_values(int a, int b) { return a + b; }\n"
+            "int gameport_smoke_test(void) { return add_values(19, 23); }\n";
         const fs::path objectPath = runtimeDir / "smoke-test.o";
         std::string failure;
 
@@ -104,15 +104,15 @@ Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
 
         if (!failure.empty()) {
             const std::string detail = errors();
-            return toJava(env, "ERROR: " + failure + (detail.empty() ? "" : "\\n" + detail));
+            return toJava(env, "ERROR: " + failure + (detail.empty() ? "" : "\n" + detail));
         }
         if (!fs::is_regular_file(objectPath) || fs::file_size(objectPath) < 64)
             return toJava(env, "ERROR: TinyCC no generó un objeto válido.");
 
         __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: compilación OBJ correcta");
         return toJava(env,
-            "TINYCC ARM64 COMPILACIÓN OK\\n"
-            "El código C se compiló y se escribió como objeto ELF.\\n"
+            "TINYCC ARM64 COMPILACIÓN OK\n"
+            "El código C se compiló y se escribió como objeto ELF.\n"
             "Esta prueba NO ejecuta código generado ni prueba todavía el enlazado del APK.");
     } catch (const std::exception& e) {
         if (state) tcc_delete(state);
