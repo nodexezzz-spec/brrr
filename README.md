@@ -1,39 +1,41 @@
 # GamePort Studio
 
-Android project for researching and building genuine native ports from legally usable Game Boy, Game Boy Color and Game Boy Advance game projects.
+Android project focused on creating genuine native game ports, not packaging emulators.
 
-## Current status
+## Current development status
 
-**Prototype 0.3.0 — ROM inspection plus a title-verified native GBA APK build pipeline.**
+**Prototype 0.3.0 — GBA static-recompilation toolchain integrated at source level.**
 
-- Import a local ROM using Android's document picker.
-- Inspect GB/GBC/GBA header metadata.
-- Pin [GBARecompX](https://github.com/james2doyle/gbarecompx) as a GBA static-recompilation backend in `native/gbarecompx`, with its own CI build/tests.
-- Provide `tools/build-native-port.sh` for building an Android APK from an existing, title-specific [GBARecomp game project](https://github.com/mstan/gbarecomp).
-- Verify the input ROM SHA-1 against that game's Android manifests before building.
+- Android app imports and inspects GB, GBC and GBA ROM headers.
+- The maintained [GBARecomp](https://github.com/mstan/gbarecomp) engine is pinned at native/gbarecomp.
+- The older GBARecompX experiment remains pinned separately for reference and CI tests.
+- tools/recompile-gba.sh runs the maintained GBARecomp CLI and validates generated ARM/Thumb-derived C++ shards, dispatch table and CMake project.
+- GitHub Actions builds the actual native GBARecomp compiler and uploads it as an artifact.
 
-**Important limits:** the GamePort Studio Android app itself still imports and inspects ROMs; it does not yet invoke the recompiler or generate a new game-specific project on the phone. The new host-side script can build an actual native Android APK only when a game-specific GBARecomp project already exists and the supplied ROM matches its declared revision. It does not convert arbitrary ROMs automatically. See [the porting pipeline](docs/PORTING_PIPELINE.md).
+**Important:** this is not yet a one-click ROM-to-APK product. Static recompilation generates native C++ for the cartridge, but a playable app still needs a game host connected to the GBA hardware runtime, title-specific cartridge configuration, and device testing. The Android app does not yet invoke that build pipeline. See [Port development status](docs/PORTING_PIPELINE.md).
 
-GB/GBC still have no native port backend in this project. The GBA backend uses PolyForm Noncommercial 1.0.0; read the upstream licenses and each game project's license before using or redistributing any output.
+GB and GBC are not supported by the GBA backend. They require a separate native LR35902 recompilation/runtime project.
 
-## Build the GamePort Studio APK
+## Native GBA compiler
 
-Every push to `main`, or a manual run of the **Build GamePort Studio APK** workflow, builds a debug APK with GitHub Actions.
+The [GBA native recompiler workflow](https://github.com/nodexezzz-spec/brrr/actions/workflows/gba-recompiler.yml) builds the pinned engine and publishes the compiler binary as a short-lived artifact.
 
-Open **Actions → Build GamePort Studio APK → latest successful run → Artifacts** and download `GamePort-Studio-debug`.
+To build locally:
 
-## Validate the GBARecompX backend
+    git clone --recurse-submodules https://github.com/nodexezzz-spec/brrr.git
+    cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
 
-The **Native backend checks** workflow checks out the pinned GBARecompX source and its nested dependencies, builds its headless/stub configuration, and runs its test suite. This validates the framework, not a particular game port.
+To generate native C++ from a GBA image you are authorized to use:
 
-See [native/README.md](native/README.md) and [docs/NATIVE_BACKEND.md](docs/NATIVE_BACKEND.md).
+    tools/recompile-gba.sh --rom /path/to/game.gba --output /path/to/game-native
 
-## Next milestones
+The ROM and generated output stay on your machine. The generated static library is not a complete playable game; host/runtime integration remains required.
 
-1. Connect the title-specific native build pipeline to a supported-game registry.
-2. Build and device-test one legally redistributable homebrew title end-to-end.
-3. Make the Android app create and submit a private build request without storing ROMs in the public repository.
-4. Develop a separate GB/GBC backend.
-5. Add device-level smoke tests, touch controls, saves, audio and packaging.
+## Android app APK
 
-Only use ROMs and assets that you own or are authorized to modify and redistribute. Do not upload copyrighted game files to this repository or public workflow artifacts.
+The **Build GamePort Studio APK** workflow builds the Android ROM-inspector app. Download its GamePort-Studio-debug artifact from GitHub Actions. Do not confuse this utility APK with a game port.
+
+## Licensing
+
+Read the license of the engine and every game-specific project before building or distributing anything. GBARecomp is PolyForm Noncommercial 1.0.0. Use only ROMs, BIOS files and assets you are authorized to use. Never commit them or upload them to public CI artifacts.
