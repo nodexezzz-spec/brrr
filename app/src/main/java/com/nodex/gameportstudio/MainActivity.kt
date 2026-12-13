@@ -2,6 +2,7 @@ package com.nodex.gameportstudio
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.AssetManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -33,6 +34,12 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(page) }
         page.addView(label("GAMEPORT STUDIO",27f,Color.WHITE,true))
         page.addView(label("Creador de ports nativos • Game Boy / Color",14f,Color.rgb(184,160,220),false))
+        page.addView(space(12))
+        page.addView(Button(this).apply {
+            text = "PROBAR COMPILADOR C LOCAL"
+            setOnClickListener { runNativeCompilerSmokeTest() }
+        }, matchWrap())
+        page.addView(label("Prueba técnica: compila y ejecuta C dentro del móvil. Todavía no genera el APK del juego.",12f,Color.rgb(184,160,220),false))
         page.addView(space(18))
         page.addView(label("1. Selecciona una ROM GB o GBC",17f,Color.WHITE,true))
         page.addView(Button(this).apply { text="SELECCIONAR ROM"; setOnClickListener { openRomPicker() } },matchWrap())
@@ -53,6 +60,20 @@ class MainActivity : Activity() {
         page.addView(space(14))
         page.addView(Button(this).apply { text="VER COMPILACIONES"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/nodexezzz-spec/brrr/actions"))) } },matchWrap())
         setContentView(scroll)
+    }
+
+    private external fun runTccSmokeTest(assetManager: AssetManager, filesPath: String): String
+
+    private fun runNativeCompilerSmokeTest() {
+        result.text = "Preparando TinyCC ARM64 y ejecutando la prueba local…"
+        Thread {
+            val message = try {
+                runTccSmokeTest(assets, filesDir.absolutePath)
+            } catch (e: Throwable) {
+                "ERROR: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread { result.text = message }
+        }.start()
     }
 
     private fun openRomPicker() {
@@ -189,5 +210,9 @@ class MainActivity : Activity() {
     private fun label(s:String,size:Float,color:Int,bold:Boolean)=TextView(this).apply{ text=s;textSize=size;setTextColor(color);if(bold)setTypeface(typeface,android.graphics.Typeface.BOLD);setPadding(0,7,0,7) }
     private fun space(h:Int)=View(this).apply{layoutParams=LinearLayout.LayoutParams(1,h)}
     private fun matchWrap()=LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT)
-    companion object { private const val REQUEST_ROM=41; private const val REQUEST_SAVE_APK=42 }
+    companion object {
+        init { System.loadLibrary("gameport-native") }
+        private const val REQUEST_ROM=41
+        private const val REQUEST_SAVE_APK=42
+    }
 }
