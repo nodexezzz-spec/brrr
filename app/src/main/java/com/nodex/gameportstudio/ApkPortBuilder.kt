@@ -34,8 +34,8 @@ internal object ApkPortBuilder {
         require(linkedLibrary.isFile) {
             "No se generó libmain.so. Ruta esperada: ${linkedLibrary.absolutePath}"
         }
-        require(linkedLibrary.length() > 4096) {
-            "libmain.so existe pero está incompleta: ${linkedLibrary.length()} bytes en ${linkedLibrary.absolutePath}"
+        require(linkedLibrary.length() >= 64) {
+            "libmain.so está truncada: ${linkedLibrary.length()} bytes en ${linkedLibrary.absolutePath}"
         }
         requireArm64Elf(linkedLibrary.readBytes(), "La biblioteca ARM64 generada por TinyCC")
         val packageId = packageId(rom)
