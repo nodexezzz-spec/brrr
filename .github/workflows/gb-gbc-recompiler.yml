@@ -4,8 +4,8 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'tools/build-gb-android-port.sh'
-      - 'docs/GB_GBC_ANDROID.md'
+      - 'tools/build-native-rom.sh'\n      - 'tools/build-gb-android-port.sh'\n      - 'tools/recompile-gba.sh'
+      - 'docs/GB_GBC_ANDROID.md'\n      - 'docs/ROM_COMPATIBILITY.md'
       - '.github/workflows/gb-gbc-recompiler.yml'
       - 'README.md'
   workflow_dispatch:
