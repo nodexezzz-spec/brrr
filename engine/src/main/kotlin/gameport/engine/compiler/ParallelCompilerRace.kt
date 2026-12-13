@@ -9,7 +9,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
 
-enum class CompilerId { CLANG, ZIG, GCC, TINYCC, CPROC }
+enum class CompilerId { CLANG, ZIG, GCC, CPROC, TINYCC }
 
 data class CompilerRequest(
     val sourceFiles: List<File>,
@@ -66,7 +66,7 @@ class ParallelCompilerRace(
         require(backends.map { it.id }.distinct().size == backends.size) {
             "No se puede registrar un compilador dos veces."
         }
-        val available = backends.filter { backend ->
+        val available = backends.sortedBy { it.id.ordinal }.filter { backend ->
             val installed = try { backend.isAvailable() } catch (_: Throwable) { false }
             if (!installed) onAttempt(CompilerAttempt(
                 backend.id, CompilerAttempt.Status.UNAVAILABLE,
