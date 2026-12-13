@@ -348,6 +348,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         setNativeStage(base, "Compilación nativa completada");
         return toJava(env,
             "RECOMPILACIÓN Y COMPILACIÓN C COMPLETADAS\n"
+            "Compilador ganador: " + winningCompiler + "\n"
             "ROM: " + rom->name() + "\n"
             "Bancos: " + std::to_string(rom->bank_count()) + "\n"
             "Funciones detectadas: " + std::to_string(analysis.stats.total_functions) + "\n"
