@@ -84,3 +84,11 @@ The APK is published as a GitHub Actions artifact attached to the workflow run a
 - Commit `ff3cf44aa28a0c184aaac38669120d3a4b2744d7` corrected newline escaping in the C test source and diagnostic messages.
 - The test writes phase markers to Android log tag `GamePortTCC` and catches ordinary C++ exceptions at the JNI boundary. A native fatal signal can still terminate the process before the app can display a message.
 - This is a diagnostic isolation change, not a confirmed fix for the Samsung device crash. The updated Android build must pass CI and still needs on-device verification.
+
+
+## TinyCC core smoke test correction (2026-12-13)
+
+- Commit `041ff1e6159a3690a98a416a307b0cb260838fe9` changes the isolated C smoke test to call core `tcc_new()` instead of extension helper `atcc_new()`.
+- The pinned libtcc-cmake extension source shows that `atcc_new()` checks for the runtime `libtcc1.a` and automatically calls `atcc_build_libtcc1()` if it is absent. That operation requires the extension's asset manager and configured runtime paths. The compile-only smoke test had omitted that setup, so it was unintentionally invoking the libtcc1 builder while claiming to isolate the core compiler.
+- Core `tcc_new()` avoids that implicit build. The smoke test compiles a minimal C source to an ELF64 object only; it does not prove libtcc1 generation, GB code generation, runtime linking, or APK creation.
+- Version bumped to 0.13.2. CI result and on-device result are pending; no claim of a runtime fix is made until the build passes and the test runs on Android.
