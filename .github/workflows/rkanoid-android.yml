@@ -1,0 +1,83 @@
+name: Build @rkanoid native Android port
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ports/rkanoid/**'
+      - 'native/gbarecomp'
+      - 'native/recomp-ui'
+      - 'test-games/gbadev'
+      - '.github/workflows/rkanoid-android.yml'
+      - '.gitmodules'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout pinned engine, UI and MIT homebrew source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ python3
+
+      - name: Build host GBA recompiler
+        run: |
+          cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
+          CORE="$(find native/gbarecomp/build -type f -name gba_recompile -perm -u+x | head -n 1)"
+          test -n "$CORE"
+          "$CORE" --help
+          echo "GBARECOMP_CORE=$PWD/$CORE" >> "$GITHUB_ENV"
+
+      - name: Prepare the open-source GBA homebrew ROM
+        run: |
+          python3 ports/rkanoid/tools/prepare.py \
+            --rom "test-games/gbadev/@rkanoid/current-modern/rkanoid-modern.bin"
+          test -s ports/rkanoid/roms/rkanoid-modern.gba
+          test -s ports/rkanoid/variants/rkanoid/game.toml
+          test -s ports/rkanoid/android/game_android.toml
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and CMake
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006" "cmake;3.24.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Build native ARM64 Android APK
+        run: |
+          gradle --no-daemon -p ports/rkanoid/android :app:assembleDebug \
+            -PgbaRom="$PWD/ports/rkanoid/roms/rkanoid-modern.gba" \
+            -PgbaRecompiler="$GBARECOMP_CORE" \
+            -PgbaPython="$(command -v python3)" \
+            -PgbaCmakeVersion=3.24.0 \
+            -PgbaAbis=arm64-v8a \
+            -PgbaNativeJobs=2
+
+      - name: Upload @rkanoid native APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RKanoid-Native-Android-ARM64
+          path: ports/rkanoid/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
