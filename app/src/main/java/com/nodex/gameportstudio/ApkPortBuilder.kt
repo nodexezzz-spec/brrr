@@ -76,7 +76,7 @@ internal object ApkPortBuilder {
                     FileOutputStream(placeholder).use { input.copyTo(it) }
                 }
             }
-            requireArm64Elf(placeholder.readBytes(), "La biblioteca placeholder de la plantilla")
+            requireArm64Elf(placeholder, "La biblioteca placeholder de la plantilla")
 
             // The builder only hashes ROM bytes for a package ID; this fixture
             // deliberately does not pretend to be a valid or playable ROM.
@@ -98,7 +98,8 @@ internal object ApkPortBuilder {
                 }
                 val nativeEntry = apk.getEntry("lib/arm64-v8a/libmain.so")
                     ?: error("El APK generado no contiene libmain.so.")
-                val packedLibrary = apk.getInputStream(nativeEntry).use { it.readBytes() }
+                val packedLibrary = File(work, "packed-libmain.so")
+                apk.getInputStream(nativeEntry).use { input -> FileOutputStream(packedLibrary).use { input.copyTo(it) } }
                 requireArm64Elf(packedLibrary, "La biblioteca nativa empaquetada")
             }
             return "GENERADOR APK: OK\n" +
