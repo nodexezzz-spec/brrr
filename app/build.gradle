@@ -152,7 +152,7 @@ def stageZigOnDevice = tasks.register('stageZigOnDevice') {
         if (!archive.isFile()) ant.get(src: 'https://ziglang.org/download/0.17.0/zig-aarch64-linux-0.17.0.tar.xz', dest: archive)
         def sha = java.security.MessageDigest.getInstance('SHA-256').digest(archive.bytes).collect { String.format('%02x', it) }.join()
         if (sha != '9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8') throw new GradleException("Zig 0.17.0 SHA-256 mismatch: ${sha}")
-        if (!zig.isFile()) exec { commandLine 'tar', '-xJf', archive.absolutePath, '-C', root.absolutePath }
+        if (!zig.isFile()) ant.exec(executable: 'tar', failonerror: true) { arg(value: '-xJf'); arg(value: archive.absolutePath); arg(value: '-C'); arg(value: root.absolutePath) }
         if (!zig.isFile()) throw new GradleException('Zig ARM64 executable missing after extraction')
         def jni = new File(zigJniLibs.get().asFile, 'arm64-v8a')
         jni.mkdirs()
