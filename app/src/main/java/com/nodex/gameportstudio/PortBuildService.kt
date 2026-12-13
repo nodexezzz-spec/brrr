@@ -52,6 +52,7 @@ class PortBuildService : Service() {
 
             send(MSG_PROGRESS, "Preparando runtime y bibliotecas ARM64…")
             copyAssetTree("gameport_gbrt/include", File(filesDir, "gameport-gbrt/include"))
+            copyAssetTree("gameport_cckit", File(filesDir, "gameport-cckit"))
             val linkLibraries = prepareLinkLibraries()
 
             send(MSG_PROGRESS, "Analizando la ROM y generando código C…")
@@ -93,13 +94,14 @@ class PortBuildService : Service() {
     private fun prepareLinkLibraries(): File {
         val directory = File(filesDir, "gameport-link-libs").apply { mkdirs() }
         ZipFile(applicationInfo.sourceDir).use { apk ->
-            listOf("libgameport-native.so", "libSDL2.so").forEach { library ->
+            listOf("libgameport-native.so", "libSDL2.so", "libzig.so").forEach { library ->
                 val destination = File(directory, library)
                 val entry = apk.getEntry("lib/arm64-v8a/$library")
                     ?: error("El APK de GamePort Studio no contiene lib/arm64-v8a/$library.")
                 apk.getInputStream(entry).use { input ->
                     FileOutputStream(destination).use { output -> input.copyTo(output) }
                 }
+                if (library == "libzig.so") destination.setExecutable(true, true)
                 require(destination.isFile && destination.length() > 4096) {
                     "No se pudo extraer la biblioteca ARM64 $library."
                 }
