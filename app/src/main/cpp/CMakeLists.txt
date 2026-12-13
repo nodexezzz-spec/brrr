@@ -76,7 +76,7 @@ find_library(log-lib log)
 find_library(android-lib android)
 
 add_library(gameport-tcc-smoke SHARED tcc-smoke.cpp)
-target_link_libraries(gameport-tcc-smoke PRIVATE libtcc ${log-lib})
+target_link_libraries(gameport-tcc-smoke PRIVATE libtcc ${log-lib} ${android-lib})
 
 add_library(gameport-native SHARED native-lib.cpp)
 target_compile_features(gameport-native PRIVATE cxx_std_20)
