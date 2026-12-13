@@ -102,7 +102,7 @@ class MainActivity : Activity() {
                     val packageId = ApkPortBuilder.build(this, linkedLibrary, bytes, outputApk)
                     runOnUiThread {
                         pendingApkFile = outputApk
-                        result.text = "¡APK DEL PORT GENERADO Y FIRMADO!\\nPaquete: $packageId\\nTamaño: ${outputApk.length() / 1024} KB\\nElige dónde guardarlo."
+                        result.text = "¡APK DEL PORT GENERADO Y FIRMADO!\nPaquete: $packageId\nTamaño: ${outputApk.length() / 1024} KB\nElige dónde guardarlo."
                         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "application/vnd.android.package-archive"
