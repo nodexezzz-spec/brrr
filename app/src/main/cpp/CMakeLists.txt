@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(gameport_native LANGUAGES C CXX)
 
-# TinyCC is embedded as a native library. It is compiled into GamePort Studio;
-# no compiler executable, SDK, network access or shell is needed on the phone.
 include(FetchContent)
 
 set(LIBTCC_BUILD_TYPE STATIC CACHE STRING "" FORCE)
@@ -18,6 +16,15 @@ FetchContent_Declare(
     GIT_SHALLOW FALSE
 )
 FetchContent_MakeAvailable(libtcc_source)
+
+# Stage TinyCC's Android headers and libtcc1 source files in the app's APK
+# assets. The extension reads these through AAssetManager on the device.
+set(GAMEPORT_TCC_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/../assets/gameport_tcc")
+file(MAKE_DIRECTORY "${GAMEPORT_TCC_ASSETS}")
+file(COPY "${libtcc_source_SOURCE_DIR}/runtime/android/include"
+     DESTINATION "${GAMEPORT_TCC_ASSETS}")
+file(COPY "${libtcc_source_SOURCE_DIR}/extension/runtime/libtcc1_src"
+     DESTINATION "${GAMEPORT_TCC_ASSETS}")
 
 find_library(log-lib log)
 find_library(android-lib android)
