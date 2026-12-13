@@ -106,6 +106,195 @@ if needle not in s: raise SystemExit("Expected generated Android runtime source 
 p.write_text(s.replace(needle, replacement, 1))
 PY
 
+# Add a native Android touch HUD to every generated game port.
+# SDL's public key bridge accepts SDL keycodes (not Android KeyEvent constants).
+python3 - "$OUTPUT/android/app/src/main/java" <<'PY'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+files = list(root.rglob("GameActivity.java"))
+if len(files) != 1:
+    raise SystemExit(f"Expected exactly one generated GameActivity.java, found {len(files)}")
+p = files[0]
+p.write_text("""package __PACKAGE__;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.os.Bundle;
+import android.view.Choreographer;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import org.libsdl.app.SDLActivity;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+public final class GameActivity extends SDLActivity {
+    private TouchHud touchHud;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (mLayout != null) {
+            mLayout.post(() -> {
+                if (touchHud == null && mLayout != null) {
+                    touchHud = new TouchHud();
+                    mLayout.addView(touchHud, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+            });
+        }
+    }
+
+    private static final class TouchHud extends View implements Choreographer.FrameCallback {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Map<Integer, Integer> pointerKeys = new HashMap<>();
+        private final Set<Integer> downKeys = new HashSet<>();
+        private long fpsWindowStart;
+        private int frameCount;
+        private int fps;
+        private float density;
+
+        TouchHud() {
+            super(GameActivity.this);
+            density = getResources().getDisplayMetrics().density;
+            setFocusable(false);
+            setClickable(true);
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+
+        private float d(float v) { return v * density; }
+
+        @Override public void doFrame(long frameTimeNanos) {
+            frameCount++;
+            if (fpsWindowStart == 0) fpsWindowStart = frameTimeNanos;
+            long elapsed = frameTimeNanos - fpsWindowStart;
+            if (elapsed >= 1_000_000_000L) {
+                fps = Math.round(frameCount * 1_000_000_000f / elapsed);
+                frameCount = 0;
+                fpsWindowStart = frameTimeNanos;
+            }
+            invalidate();
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+
+        private void keyDown(int key) {
+            if (key != 0 && downKeys.add(key)) SDLActivity.onNativeKeyDown(key);
+        }
+        private void keyUp(int key) {
+            if (key != 0 && downKeys.remove(key)) SDLActivity.onNativeKeyUp(key);
+        }
+        private void setPointerKey(int id, int key) {
+            int old = pointerKeys.containsKey(id) ? pointerKeys.get(id) : 0;
+            if (old == key) return;
+            if (old != 0) keyUp(old);
+            if (key != 0) { pointerKeys.put(id, key); keyDown(key); }
+            else pointerKeys.remove(id);
+        }
+
+        private int keyAt(float x, float y) {
+            float w = getWidth(), h = getHeight();
+            float dx = x - w * 0.19f, dy = y - h * 0.75f;
+            float radius = Math.min(w, h) * 0.19f;
+            if (dx * dx + dy * dy <= radius * radius) {
+                if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 1073741904 : 1073741903;
+                return dy < 0 ? 1073741906 : 1073741905;
+            }
+            float ax = x - w * 0.84f, ay = y - h * 0.72f;
+            if (ax * ax + ay * ay < d(43) * d(43)) return 122; // A = Z
+            float bx = x - w * 0.70f, by = y - h * 0.82f;
+            if (bx * bx + by * by < d(43) * d(43)) return 120; // B = X
+            if (y > h * 0.88f && x > w * 0.39f && x < w * 0.49f) return 8;  // Select
+            if (y > h * 0.88f && x >= w * 0.51f && x < w * 0.61f) return 13; // Start
+            return 0;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            int index = e.getActionIndex();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                int id = e.getPointerId(index);
+                setPointerKey(id, keyAt(e.getX(index), e.getY(index)));
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                for (int i = 0; i < e.getPointerCount(); i++)
+                    setPointerKey(e.getPointerId(i), keyAt(e.getX(i), e.getY(i)));
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP ||
+                action == MotionEvent.ACTION_CANCEL) {
+                if (action == MotionEvent.ACTION_CANCEL) {
+                    for (int key : new HashSet<>(downKeys)) keyUp(key);
+                    pointerKeys.clear();
+                } else {
+                    int id = e.getPointerId(index);
+                    Integer key = pointerKeys.remove(id);
+                    if (key != null) keyUp(key);
+                }
+                return true;
+            }
+            return true;
+        }
+
+        private void circle(Canvas c, float x, float y, float r, String label, boolean pressed) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(pressed ? 0xDDAA72FF : 0x887D68A8);
+            c.drawCircle(x, y, r, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(d(2));
+            p.setColor(0xCCFFFFFF);
+            c.drawCircle(x, y, r, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.WHITE);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTextSize(d(22));
+            p.setFakeBoldText(true);
+            c.drawText(label, x, y + d(8), p);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float w = getWidth(), h = getHeight();
+            float r = Math.min(w, h) * 0.075f;
+            float cx = w * 0.19f, cy = h * 0.75f;
+            // D-pad: four softly glowing directional pads.
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x887D68A8);
+            c.drawRoundRect(new RectF(cx-r*0.55f, cy-r*1.55f, cx+r*0.55f, cy+r*1.55f), d(12), d(12), p);
+            c.drawRoundRect(new RectF(cx-r*1.55f, cy-r*0.55f, cx+r*1.55f, cy+r*0.55f), d(12), d(12), p);
+            p.setColor(0xCCFFFFFF);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTextSize(d(20));
+            c.drawText("▲", cx, cy-r*0.72f, p);
+            c.drawText("▼", cx, cy+r*1.08f, p);
+            c.drawText("◀", cx-r*0.85f, cy+d(7), p);
+            c.drawText("▶", cx+r*0.85f, cy+d(7), p);
+            circle(c, w*0.84f, h*0.72f, d(34), "A", downKeys.contains(122));
+            circle(c, w*0.70f, h*0.82f, d(34), "B", downKeys.contains(120));
+            circle(c, w*0.44f, h*0.91f, d(19), "SEL", downKeys.contains(8));
+            circle(c, w*0.56f, h*0.91f, d(19), "START", downKeys.contains(13));
+            // Compact translucent performance chip.
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x990A0812);
+            c.drawRoundRect(new RectF(w-d(92), d(12), w-d(12), d(42)), d(15), d(15), p);
+            p.setColor(0xFFE7D8FF);
+            p.setTextSize(d(13));
+            p.setFakeBoldText(true);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(fps + " FPS", w-d(52), d(32), p);
+            p.setFakeBoldText(false);
+        }
+    }
+}
+""".replace("__PACKAGE__", " .".join(p.parent.parts[p.parent.parts.index("java")+1:]) if "java" in p.parent.parts else "com.example").replace("super(GameActivity.this);", "super(GameActivity.this);"))
+PY
+
 echo "Compiling ARM64 Android APK..."
 SDL2_SOURCE_DIR="$SDL2_SOURCE" gradle --no-daemon -p "$OUTPUT/android" :app:assembleDebug
 APK="$OUTPUT/android/app/build/outputs/apk/debug/app-debug.apk"
