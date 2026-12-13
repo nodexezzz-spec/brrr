@@ -177,22 +177,10 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         setNativeStage(base, "Inicializando AssetManager");
         AAssetManager* manager = AAssetManager_fromJava(env, assetManager);
         if (!manager) return toJava(env, "ERROR: AssetManager no disponible.");
-        setNativeStage(base, "Preparando runtime TinyCC");
-        atcc_set_asset_manager(manager);
-        atcc_set_libtcc1_src_path("gameport_tcc/libtcc1_src");
-        atcc_set_include_path("gameport_tcc/include");
-        const fs::path tccRuntime = base / "gameport-tcc";
-        const fs::path tccLib = tccRuntime / "lib";
-        fs::create_directories(tccLib);
-        // libtcc_ext expects DEST_PATH to end in a separator when it checks
-        // for the existing libtcc1 archive (it concatenates the filename).
-        std::string tccLibPath = tccLib.string();
-        if (tccLibPath.empty() || tccLibPath.back() != '/') tccLibPath.push_back('/');
-        atcc_set_libtcc1_dest_path(tccLibPath.c_str());
-        atcc_set_libtcc1_obj_path(tccLib.c_str());
-        atcc_set_error_func(nullptr, tccError);
-        if (atcc_build_libtcc1() != 0)
-            return toJava(env, "ERROR preparando TinyCC: " + errors());
+        // TinyCC is a fallback only. Do not initialize/build its runtime before
+        // trying Zig/Clang: atcc_build_libtcc1() compiles every helper source and
+        // was crashing the isolated process even when Zig could do the build.
+        // Configure TinyCC lazily in the fallback block below.
 
         setNativeStage(base, "Cargando y validando ROM");
         auto rom = gbrecomp::ROM::load_from_buffer(std::move(bytes), name);
@@ -326,8 +314,21 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         }
 
         if (objectPath.empty()) {
-            setNativeStage(base, "Último recurso: compilador TinyCC integrado");
+            setNativeStage(base, "Preparando TinyCC como último recurso");
+            atcc_set_asset_manager(manager);
+            atcc_set_libtcc1_src_path("gameport_tcc/libtcc1_src");
+            atcc_set_include_path("gameport_tcc/include");
+            const fs::path tccRuntime = base / "gameport-tcc";
+            const fs::path tccLib = tccRuntime / "lib";
+            fs::create_directories(tccLib);
+            // libtcc_ext concatenates DEST_PATH + archive name.
+            std::string tccLibPath = tccLib.string();
+            if (tccLibPath.empty() || tccLibPath.back() != '/') tccLibPath.push_back('/');
+            atcc_set_libtcc1_dest_path(tccLibPath.c_str());
+            atcc_set_libtcc1_obj_path(tccLib.c_str());
+            atcc_set_error_func(nullptr, tccError);
             compiledFiles = 0;
+            setNativeStage(base, "Creando estado TinyCC y runtime libtcc1");
             TCCState* state = atcc_new();
             if (!state) return toJava(env, "ERROR: TinyCC no pudo crear el compilador de último recurso. " + errors());
             std::string failure;
