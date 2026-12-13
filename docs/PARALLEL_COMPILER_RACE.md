@@ -31,3 +31,9 @@ Expected app-private executable locations:
 - `filesDir/toolchains/cproc/bin/cproc`
 
 **Still not complete:** those binaries are not packaged/downloaded by this commit, and this process-backend factory is not yet connected to the native ROM code-generation path. TinyCC remains the existing JNI backend and has not yet been adapted as the fifth concurrent participant. Until those integration steps and device smoke tests pass, the app must report the missing backends as unavailable rather than claim five-way compilation.
+
+
+## Verified blocker: cproc cannot be a shared-library winner
+The upstream cproc documentation explicitly lists position-independent code generation (shared libraries/modules/PIEs) as not implemented. Since the GamePort result must be an Android ARM64 shared object, cproc is deliberately excluded from the available backend factory rather than allowed to produce an invalid artifact. It remains listed in the requested lineup as blocked, not as a functioning compiler. See the upstream cproc README: https://github.com/michaelforney/cproc#whats-missing.
+
+The external command adapters now use Android target arguments for Clang and Zig, define `main=SDL_main`, and point GCC at the Android-hosted `aarch64-unknown-linux-android-gcc` executable name. The app still needs actual toolchain installation/packaging, and the production native recompiler is still TinyCC-only.
