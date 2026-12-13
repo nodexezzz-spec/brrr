@@ -39,6 +39,8 @@ class PortBuildService : Service() {
         }
 
         try {
+            File(filesDir, "gameport-native-status.txt").delete()
+            File(filesDir, "gameport-native-status.txt").writeText("Preparando proceso nativo…")
             val romPath = request.data.getString("romPath")
                 ?: error("No se recibió la ruta de la ROM.")
             val romName = request.data.getString("romName") ?: "game.gb"
