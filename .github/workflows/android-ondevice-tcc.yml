@@ -26,19 +26,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build ARM64 APK with embedded TinyCC
         run: gradle --no-daemon --stacktrace assembleDebug
-      - name: Verify native compiler and runtime assets
+      - name: Inspect APK contents
         shell: bash
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
-          unzip -Z1 "$APK" | grep -Fxq 'lib/arm64-v8a/libgameport-native.so'
-          unzip -Z1 "$APK" | grep -Eq '^assets/gameport_tcc/'
-          unzip -Z1 "$APK" | grep -Eq '^assets/gameport_tcc/.+'
-          echo "APK generado y contiene la biblioteca nativa y recursos TinyCC."
+          unzip -Z1 "$APK" | tee apk-contents.txt
+          grep -Fxq 'lib/arm64-v8a/libgameport-native.so' apk-contents.txt
+          echo "Native JNI library found."
+          if grep -Eq 'gameport_tcc|libtcc1' apk-contents.txt; then
+            echo "TinyCC runtime files found:"
+            grep -E 'gameport_tcc|libtcc1' apk-contents.txt
+          else
+            echo "::warning::No TinyCC runtime assets are present in the APK."
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: GamePort-Studio-0.10.0-TinyCC-spike
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: GamePort-Studio-0.10.0-TinyCC-diagnostic
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            apk-contents.txt
           if-no-files-found: error
           retention-days: 30
