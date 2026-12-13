@@ -28,6 +28,22 @@ jobs:
         run: gradle --no-daemon --stacktrace :engine:compileKotlin
       - name: Build GamePort Studio and standalone SDL2 player template
         run: gradle --no-daemon --stacktrace assembleDebug
+      - name: Verify bundled Zig/Clang/LLD toolchain and Android sysroot
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -Z1 "$APK" > apk-contents.txt
+          grep -Fxq 'lib/arm64-v8a/libzig.so' apk-contents.txt
+          grep -Fxq 'assets/gameport_cckit/clang/include/stddef.h' apk-contents.txt
+          grep -Fxq 'assets/gameport_cckit/sysroot/usr/include/stdint.h' apk-contents.txt
+          grep -Fxq 'assets/gameport_cckit/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_so.o' apk-contents.txt
+          grep -Fxq 'assets/gameport_cckit/sysroot/usr/lib/aarch64-linux-android/26/crtend_so.o' apk-contents.txt
+          grep -Fxq 'assets/gameport_cckit/clang/lib/libclang_rt.builtins-aarch64-android.a' apk-contents.txt
+          unzip -p "$APK" lib/arm64-v8a/libzig.so > /tmp/libzig.so
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h /tmp/libzig.so | grep -F 'AArch64'
+          echo 'PASS: Android-hosted Zig ARM64 executable, Clang headers, NDK API26 sysroot and LLD runtime are packaged.'
       - name: Verify TinyCC assets inside APK
         shell: bash
         run: |
@@ -58,7 +74,7 @@ jobs:
           echo "PASS: standalone player APK, separate ARM64 TinyCC smoke library, SDL2/GBRT and signing assets are packaged."
       - uses: actions/upload-artifact@v4
         with:
-          name: GamePort-Studio-0.13.9-parallel-race
+          name: GamePort-Studio-0.14.0-zig-ondevice
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             apk-contents.txt
