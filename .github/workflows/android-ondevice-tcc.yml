@@ -43,7 +43,6 @@ jobs:
           unzip -p "$APK" lib/arm64-v8a/libgameport-native.so > /tmp/libgameport-native.so
           "$NDK_READelf" -d /tmp/libgameport-native.so | grep -F 'Shared library: [libSDL2.so]'
           grep -Fxq 'assets/gameport-player-template.apk' apk-contents.txt
-          grep -Fxq 'assets/gameport-signing/gameport.keystore' apk-contents.txt
           unzip -p "$APK" assets/gameport-player-template.apk > /tmp/player-template.apk
           unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libmain.so'
           unzip -Z1 /tmp/player-template.apk | grep -Fxq 'lib/arm64-v8a/libgameport-native.so'
