@@ -142,7 +142,7 @@ public final class GameActivity extends SDLActivity {
         if (mLayout != null) {
             mLayout.post(() -> {
                 if (touchHud == null && mLayout != null) {
-                    touchHud = new TouchHud();
+                    touchHud = new TouchHud(GameActivity.this);
                     mLayout.addView(touchHud, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT));
@@ -292,7 +292,7 @@ public final class GameActivity extends SDLActivity {
         }
     }
 }
-""".replace("__PACKAGE__", " .".join(p.parent.parts[p.parent.parts.index("java")+1:]) if "java" in p.parent.parts else "com.example").replace("super(GameActivity.this);", "super(GameActivity.this);"))
+""".replace("__PACKAGE__", ".".join(p.parent.parts[p.parent.parts.index("java")+1:]) if "java" in p.parent.parts else "com.example").replace("super(GameActivity.this);", "super(GameActivity.this);"))
 PY
 
 echo "Compiling ARM64 Android APK..."
