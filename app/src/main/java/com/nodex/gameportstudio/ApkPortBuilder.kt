@@ -47,6 +47,70 @@ internal object ApkPortBuilder {
         return packageId
     }
 
+    /**
+     * Exercises the APK packaging/signing path independently of ROM recompilation.
+     * It uses the template's placeholder libmain.so as a harmless stand-in, then
+     * verifies the produced APK and removes all temporary test files.
+     */
+    fun selfTest(context: Context): String {
+        val work = File(context.cacheDir, "apk-builder-self-test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val template = File(work, "template.apk")
+            context.assets.open(TEMPLATE_ASSET).use { input ->
+                FileOutputStream(template).use { input.copyTo(it) }
+            }
+            val placeholder = File(work, "placeholder-libmain.so")
+            ZipFile(template).use { zip ->
+                val entry = zip.getEntry("lib/arm64-v8a/libmain.so")
+                    ?: error("La plantilla no contiene lib/arm64-v8a/libmain.so.")
+                zip.getInputStream(entry).use { input ->
+                    FileOutputStream(placeholder).use { input.copyTo(it) }
+                }
+            }
+            require(placeholder.length() > 4096) {
+                "La biblioteca placeholder de la plantilla está vacía o es demasiado pequeña."
+            }
+
+            // The builder only hashes ROM bytes for a package ID; this fixture
+            // deliberately does not pretend to be a valid or playable ROM.
+            val fixture = ByteArray(0x150) { index -> (index * 31).toByte() }
+            val output = File(work, "builder-self-test.apk")
+            val packageId = build(context, placeholder, fixture, output)
+
+            require(output.isFile && output.length() > 4096) {
+                "El generador no produjo un APK de tamaño válido."
+            }
+            val verification = ApkVerifier.Builder(output).build().verify()
+            require(verification.isVerified) {
+                "La verificación criptográfica falló: " +
+                    verification.errors.joinToString("; ")
+            }
+            ZipFile(output).use { apk ->
+                require(apk.getEntry("AndroidManifest.xml") != null) {
+                    "El APK generado no contiene AndroidManifest.xml."
+                }
+                val nativeEntry = apk.getEntry("lib/arm64-v8a/libmain.so")
+                    ?: error("El APK generado no contiene libmain.so.")
+                require(nativeEntry.size > 4096) {
+                    "La biblioteca nativa no se empaquetó correctamente."
+                }
+            }
+            return "GENERADOR APK: OK\n" +
+                "Plantilla SDL2: leída\n" +
+                "Biblioteca nativa placeholder: extraída y empaquetada\n" +
+                "Identificador de paquete: $packageId\n" +
+                "Firma local: válida\n" +
+                "Verificación ApkVerifier: correcta\n" +
+                "APK de prueba: ${output.length() / 1024} KB\n\n" +
+                "No se ha compilado ni ejecutado ningún juego. Esta prueba solo valida el constructor y la firma del APK."
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
     private fun packageId(rom: ByteArray): String {
         val hash = MessageDigest.getInstance("SHA-256").digest(rom)
             .take(4).joinToString("") { "%02x".format(it) }
