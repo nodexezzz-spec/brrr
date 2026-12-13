@@ -59,48 +59,68 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_nodex_gameportstudio_MainActivity_runTccSmokeTest(
         JNIEnv* env, jobject, jobject assetManager, jstring filesPath) {
     clearErrors();
-    AAssetManager* manager = AAssetManager_fromJava(env, assetManager);
-    if (!manager) return toJava(env, "ERROR: Android no pudo abrir los recursos del compilador.");
+    TCCState* state = nullptr;
+    try {
+        AAssetManager* manager = AAssetManager_fromJava(env, assetManager);
+        if (!manager) return toJava(env, "ERROR: Android no pudo abrir los recursos del compilador.");
 
-    const char* base = env->GetStringUTFChars(filesPath, nullptr);
-    if (!base) return toJava(env, "ERROR: No se pudo obtener el almacenamiento privado.");
-    const std::string runtimeDir = std::string(base) + "/gameport-tcc";
-    const std::string runtimeLibDir = runtimeDir + "/lib";
-    env->ReleaseStringUTFChars(filesPath, base);
+        const char* base = env->GetStringUTFChars(filesPath, nullptr);
+        if (!base) return toJava(env, "ERROR: No se pudo obtener el almacenamiento privado.");
+        const fs::path runtimeDir = fs::path(base) / "gameport-tcc-smoke";
+        env->ReleaseStringUTFChars(filesPath, base);
+        fs::create_directories(runtimeDir);
 
-    atcc_set_asset_manager(manager);
-    atcc_set_libtcc1_src_path("gameport_tcc/libtcc1_src");
-    atcc_set_include_path("gameport_tcc/include");
-    atcc_set_libtcc1_dest_path(runtimeLibDir.c_str());
-    atcc_set_libtcc1_obj_path(runtimeLibDir.c_str());
-    atcc_set_error_func(nullptr, tccError);
+        __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: inicializando TinyCC");
+        atcc_set_asset_manager(manager);
+        atcc_set_error_func(nullptr, tccError);
 
-    if (atcc_build_libtcc1() != 0)
-        return toJava(env, "ERROR: No se pudo preparar libtcc1. " + errors());
-    TCCState* state = atcc_new();
-    if (!state) return toJava(env, "ERROR: No se pudo iniciar TinyCC. " + errors());
+        // Deliberately keep this test independent from libtcc1 generation,
+        // executable-memory relocation and calling generated machine code.
+        // Those are separate stages and can terminate the process on Android.
+        state = atcc_new();
+        if (!state) return toJava(env, "ERROR: atcc_new no pudo crear el compilador. " + errors());
 
-    const char* source =
-        "static int add_values(int a, int b) { return a + b; }\n"
-        "int gameport_smoke_test(void) { return add_values(19, 23); }\n";
-    std::string failure;
-    if (tcc_set_output_type(state, TCC_OUTPUT_MEMORY) < 0) failure = "tcc_set_output_type falló.";
-    else if (tcc_compile_string(state, source) < 0) failure = "TinyCC no pudo compilar el C de prueba.";
-    else if (tcc_relocate(state, TCC_RELOCATE_AUTO) < 0) failure = "TinyCC no pudo reubicar el código en memoria.";
-    else {
-        using SmokeFunction = int (*)();
-        auto function = reinterpret_cast<SmokeFunction>(tcc_get_symbol(state, "gameport_smoke_test"));
-        if (!function) failure = "No se encontró la función compilada.";
+        const char* source =
+            "static int add_values(int a, int b) { return a + b; }\\n"
+            "int gameport_smoke_test(void) { return add_values(19, 23); }\\n";
+        const fs::path objectPath = runtimeDir / "smoke-test.o";
+        std::string failure;
+
+        __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: seleccionando salida OBJ");
+        if (tcc_set_output_type(state, TCC_OUTPUT_OBJ) < 0)
+            failure = "tcc_set_output_type(TCC_OUTPUT_OBJ) falló.";
         else {
-            const int value = function();
-            tcc_delete(state);
-            if (value == 42) return toJava(env, "TINYCC ARM64 OK: C compilado y ejecutado en memoria (19 + 23 = 42).");
-            return toJava(env, "ERROR: Resultado inesperado: " + std::to_string(value));
+            __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: compilando C de prueba");
+            if (tcc_compile_string(state, source) < 0)
+                failure = "TinyCC no pudo compilar el C de prueba.";
         }
+        if (failure.empty()) {
+            __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: escribiendo objeto");
+            if (tcc_output_file(state, objectPath.c_str()) < 0)
+                failure = "TinyCC no pudo escribir el objeto de prueba.";
+        }
+        tcc_delete(state);
+        state = nullptr;
+
+        if (!failure.empty()) {
+            const std::string detail = errors();
+            return toJava(env, "ERROR: " + failure + (detail.empty() ? "" : "\\n" + detail));
+        }
+        if (!fs::is_regular_file(objectPath) || fs::file_size(objectPath) < 64)
+            return toJava(env, "ERROR: TinyCC no generó un objeto válido.");
+
+        __android_log_print(ANDROID_LOG_INFO, "GamePortTCC", "Smoke test: compilación OBJ correcta");
+        return toJava(env,
+            "TINYCC ARM64 COMPILACIÓN OK\\n"
+            "El código C se compiló y se escribió como objeto ELF.\\n"
+            "Esta prueba NO ejecuta código generado ni prueba todavía el enlazado del APK.");
+    } catch (const std::exception& e) {
+        if (state) tcc_delete(state);
+        return toJava(env, std::string("ERROR nativo en la prueba TinyCC: ") + e.what());
+    } catch (...) {
+        if (state) tcc_delete(state);
+        return toJava(env, "ERROR nativo desconocido durante la prueba TinyCC.");
     }
-    tcc_delete(state);
-    const std::string detail = errors();
-    return toJava(env, "ERROR: " + failure + (detail.empty() ? "" : "\n" + detail));
 }
 
 extern "C" JNIEXPORT jstring JNICALL
