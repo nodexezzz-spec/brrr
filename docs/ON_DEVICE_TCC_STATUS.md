@@ -92,3 +92,13 @@ The APK is published as a GitHub Actions artifact attached to the workflow run a
 - The pinned libtcc-cmake extension source shows that `atcc_new()` checks for the runtime `libtcc1.a` and automatically calls `atcc_build_libtcc1()` if it is absent. That operation requires the extension's asset manager and configured runtime paths. The compile-only smoke test had omitted that setup, so it was unintentionally invoking the libtcc1 builder while claiming to isolate the core compiler.
 - Core `tcc_new()` avoids that implicit build. The smoke test compiles a minimal C source to an ELF64 object only; it does not prove libtcc1 generation, GB code generation, runtime linking, or APK creation.
 - Version bumped to 0.13.2. CI result and on-device result are pending; no claim of a runtime fix is made until the build passes and the test runs on Android.
+
+
+## APK builder self-test (2026-12-13)
+
+- Added a separate **PROBAR GENERADOR DE APK** action in the app, independent of the TinyCC smoke test and ROM recompilation.
+- It copies the bundled SDL2 player template, extracts its harmless placeholder `libmain.so`, invokes the same `ApkPortBuilder.build()` path used for real ports with synthetic fixture bytes (not a ROM), then checks the resulting APK ZIP entries and verifies its signature with `ApkVerifier`.
+- Temporary test files are deleted afterward. The test may create the persistent local Android Keystore signing identity if it does not yet exist.
+- A passing result proves only the template-copy/package-ID-patch/APK-signing/verification path. It does not prove that TinyCC generated a playable game library or that the output game APK runs.
+- Implementation commits: `414d5e5f8d9591dfac1804921874e6a5b8267653` (UI action) and `2a46e25a53c269d8eca918b71962a25985c8bb37` (builder test).
+- CI and physical-device execution are pending.
