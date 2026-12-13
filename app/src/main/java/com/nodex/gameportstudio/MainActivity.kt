@@ -26,7 +26,7 @@ class MainActivity : Activity() {
         page.addView(label("GAMEPORT STUDIO", 27f, Color.WHITE, true))
         page.addView(label("Native port builder • GBA / GB / GBC analysis", 14f, Color.rgb(184, 160, 220), false))
         page.addView(space(22))
-        page.addView(label("Importa una ROM para identificar su consola y leer sus datos básicos. Para GBA ya existe un flujo de compilación nativa real, pero necesita un proyecto específico para ese juego y se ejecuta en un ordenador con Android SDK/NDK. Esta APK todavía no compila ports por sí sola. GB y GBC aún no tienen backend nativo.", 15f, Color.LTGRAY, false))
+        page.addView(label("Importa una ROM para identificar su consola y leer sus datos básicos. Para GBA ya se puede recompilar el código y compilar una biblioteca C++ nativa. El APK jugable necesita además integrar el host Android SDL del motor y una configuración específica para cada juego. Esta app todavía no genera ese APK. GB y GBC aún no tienen backend nativo.", 15f, Color.LTGRAY, false))
         page.addView(space(18))
         page.addView(Button(this).apply { text = "SELECCIONAR ROM"; setOnClickListener { openRomPicker() } }, matchWrap())
         selected = label("Ningún archivo seleccionado", 14f, Color.LTGRAY, false)
@@ -44,7 +44,7 @@ class MainActivity : Activity() {
         }, matchWrap())
         page.addView(space(20))
         page.addView(label("ESTADO DEL PROYECTO", 17f, Color.WHITE, true))
-        page.addView(label("• GBA: recompilador nativo y plantilla de compilación por juego.\n• GB / GBC: análisis de cabecera disponible; backend nativo pendiente.\n• Una compilación correcta no garantiza compatibilidad completa: cada juego debe probarse.", 14f, Color.LTGRAY, false))
+        page.addView(label("• GBA: recompilador ARM/Thumb y compilación de biblioteca C++ nativa.\n• GB / GBC: análisis de cabecera disponible; backend nativo pendiente.\n• Host Android compartido disponible en el motor; integración de cada juego pendiente.\n• Una compilación correcta no garantiza compatibilidad completa: cada juego debe probarse.", 14f, Color.LTGRAY, false))
         setContentView(scroll)
     }
 
