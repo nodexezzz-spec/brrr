@@ -132,7 +132,7 @@ def stagePlayerTemplate = tasks.register('stagePlayerTemplate') {
         def keyStore = new File(signingDir, 'gameport.keystore')
         if (!keyStore.exists()) {
             def keytool = new File(System.getProperty('java.home'), 'bin/keytool')
-            exec {
+            project.exec {
                 commandLine keytool.absolutePath, '-genkeypair', '-v',
                     '-keystore', keyStore.absolutePath,
                     '-storepass', 'gameport-local-signing',
