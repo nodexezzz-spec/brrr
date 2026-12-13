@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -30,3 +30,15 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish APK in repository
+        run: |
+          mkdir -p releases
+          cp app/build/outputs/apk/debug/*.apk releases/GamePort-Studio-0.7.0.apk
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add releases/GamePort-Studio-0.7.0.apk
+          if git diff --cached --quiet; then
+            echo "APK already up to date"
+          else
+            git commit -m "Publish GamePort Studio 0.7.0 APK"
+            git push
