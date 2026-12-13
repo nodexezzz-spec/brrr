@@ -9,17 +9,14 @@ class Pipeline(private val stages: List<Stage>) {
         initial: PipelineContext,
         onLog: (BuildLog) -> Unit = {}
     ): BuildResult {
-        var context = initial
+        var context=initial
+        var activeStage=BuildStage.INGEST
         return try {
-            for (stage in stages) {
-                val output = stage.execute(context, onLog)
-                context = output.context
-            }
+            for(stage in stages){activeStage=stage.name;val output=stage.execute(context,onLog);context=output.context}
             BuildResult(success = true, logs = context.logs)
         } catch (failure: Exception) {
             val entry = BuildLog(
-                stage = stages.firstOrNull { it.name != BuildStage.COMPLETE }?.name
-                    ?: BuildStage.INGEST,
+                stage = activeStage,
                 message = failure.message ?: failure.javaClass.simpleName,
                 isError = true
             )

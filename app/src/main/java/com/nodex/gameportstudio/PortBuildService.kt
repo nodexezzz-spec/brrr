@@ -45,10 +45,7 @@ class PortBuildService : Service() {
                 ?: error("No se recibió la ruta de la ROM.")
             val romName = request.data.getString("romName") ?: "game.gb"
             val romFile = File(romPath)
-            require(romFile.isFile && romFile.length() >= 0x150) {
-                "El archivo temporal de la ROM no existe o está incompleto."
-            }
-            val romBytes = romFile.readBytes()
+            require(romFile.isFile && romFile.length() in 0x150L..(32L*1024L*1024L)) { "El archivo ROM no existe, está incompleto o supera 32 MiB." }
 
             send(MSG_PROGRESS, "Preparando runtime y bibliotecas ARM64…")
             copyAssetTree("gameport_gbrt/include", File(filesDir, "gameport-gbrt/include"))
@@ -58,7 +55,7 @@ class PortBuildService : Service() {
             send(MSG_PROGRESS, "Analizando la ROM y generando código C…")
             System.loadLibrary("gameport-native")
             val result = runGbRecompilerAndCompile(
-                romBytes,
+                romFile.absolutePath,
                 romName,
                 filesDir.absolutePath,
                 assets,
@@ -71,7 +68,7 @@ class PortBuildService : Service() {
     }
 
     private external fun runGbRecompilerAndCompile(
-        rom: ByteArray,
+        romPath: String,
         romName: String,
         filesPath: String,
         assetManager: android.content.res.AssetManager,

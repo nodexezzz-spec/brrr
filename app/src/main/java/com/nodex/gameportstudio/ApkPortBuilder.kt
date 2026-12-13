@@ -7,6 +7,7 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.security.PrivateKey
 import java.security.KeyPairGenerator
 import android.security.keystore.KeyGenParameterSpec
@@ -30,16 +31,17 @@ internal object ApkPortBuilder {
     private const val KEY_ALIAS = "gameport_local_apk_signing_v1"
     private const val TEMPLATE_PACKAGE = "com.nodex.gp00000000"
 
-    fun build(context: Context, linkedLibrary: File, rom: ByteArray, output: File): String {
+    fun build(context: Context, linkedLibrary: File, romFile: File, output: File): String {
         require(linkedLibrary.isFile) {
             "No se generó libmain.so. Ruta esperada: ${linkedLibrary.absolutePath}"
         }
         require(linkedLibrary.length() >= 64) {
             "libmain.so está truncada: ${linkedLibrary.length()} bytes en ${linkedLibrary.absolutePath}"
         }
-        requireArm64Elf(linkedLibrary.readBytes(), "La biblioteca ARM64 generada por TinyCC")
-        val packageId = packageId(rom)
-        val work = File(context.filesDir, "apk-build").apply { mkdirs() }
+        requireArm64Elf(linkedLibrary,"La biblioteca ARM64 generada")
+        require(romFile.isFile && romFile.length() in 0x150L..(32L*1024L*1024L)){"La ROM no existe o supera 32 MiB."}
+        val packageId=packageId(romFile)
+        val work=File(context.filesDir,"apk-build").apply{deleteRecursively();mkdirs()}
         val template = File(work, "player-template.apk")
         context.assets.open(TEMPLATE_ASSET).use { input ->
             FileOutputStream(template).use { input.copyTo(it) }
@@ -78,9 +80,9 @@ internal object ApkPortBuilder {
 
             // The builder only hashes ROM bytes for a package ID; this fixture
             // deliberately does not pretend to be a valid or playable ROM.
-            val fixture = ByteArray(0x150) { index -> (index * 31).toByte() }
-            val output = File(work, "builder-self-test.apk")
-            val packageId = build(context, placeholder, fixture, output)
+            val fixture=File(work,"fixture.gb").apply{writeBytes(ByteArray(0x150){index->(index*31).toByte()})}
+            val output=File(work,"builder-self-test.apk")
+            val packageId=build(context,placeholder,fixture,output)
 
             require(output.isFile && output.length() > 4096) {
                 "El generador no produjo un APK de tamaño válido."
@@ -112,22 +114,9 @@ internal object ApkPortBuilder {
         }
     }
 
-    private fun requireArm64Elf(bytes: ByteArray, description: String) {
-        require(bytes.size >= 64) { "$description está vacía o truncada (${bytes.size} bytes)." }
-        require(bytes[0] == 0x7f.toByte() && bytes[1] == 'E'.code.toByte() &&
-            bytes[2] == 'L'.code.toByte() && bytes[3] == 'F'.code.toByte()) {
-            "$description no tiene una cabecera ELF válida."
-        }
-        require(bytes[4] == 2.toByte()) { "$description no es ELF de 64 bits." }
-        val machine = (bytes[18].toInt() and 0xff) or ((bytes[19].toInt() and 0xff) shl 8)
-        require(machine == 183) { "$description no es ARM64/AArch64 (e_machine=$machine)." }
-    }
+    private fun requireArm64Elf(file:File,description:String){require(file.isFile&&file.length() in 64L..(512L*1024L*1024L)){"$description vacía, truncada o demasiado grande."};RandomAccessFile(file,"r").use{r->val id=ByteArray(16);r.readFully(id);require(id[0]==0x7f.toByte()&&id[1]=='E'.code.toByte()&&id[2]=='L'.code.toByte()&&id[3]=='F'.code.toByte()&&id[4]==2.toByte()&&id[5]==1.toByte()){"$description no es ELF64 little-endian."};r.seek(16);val type=r.readUnsignedShort();val machine=r.readUnsignedShort();require(type==3&&machine==183){"$description no es ELF compartida AArch64."};r.seek(32);val off=r.readLong();r.seek(54);val entsize=r.readUnsignedShort();val count=r.readUnsignedShort();require(off>=64&&entsize==56&&count in 1..4096&&off+entsize.toLong()*count<=r.length()){"Tabla de segmentos ELF inválida."};var load=false;var dynamic=false;repeat(count){i->r.seek(off+i.toLong()*entsize);val pt=r.readInt();r.skipBytes(4);val pos=r.readLong();r.skipBytes(16);val fs=r.readLong();val ms=r.readLong();require(pos>=0&&fs>=0&&ms>=fs&&pos+fs<=r.length()){"Segmento ELF fuera de límites."};if(pt==1)load=true;if(pt==2)dynamic=true};require(load&&dynamic){"Faltan segmentos LOAD/DYNAMIC."}}}
 
-    private fun packageId(rom: ByteArray): String {
-        val hash = MessageDigest.getInstance("SHA-256").digest(rom)
-            .take(4).joinToString("") { "%02x".format(it) }
-        return "com.nodex.gp" + hash
-    }
+    private fun packageId(rom:File):String{val digest=MessageDigest.getInstance("SHA-256");rom.inputStream().use{input->val buf=ByteArray(65536);while(true){val n=input.read(buf);if(n<0)break;digest.update(buf,0,n)}};return "com.nodex.gp"+digest.digest().take(4).joinToString(""){"%02x".format(it)}}
 
     private fun rewriteTemplate(template: File, output: File, library: File, packageId: String) {
         require(packageId.length == TEMPLATE_PACKAGE.length) { "El identificador del paquete no tiene la longitud esperada." }

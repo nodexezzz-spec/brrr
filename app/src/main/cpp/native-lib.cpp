@@ -145,30 +145,27 @@ bool writeText(const fs::path& path, const std::string& value) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
-        JNIEnv* env, jobject, jbyteArray romArray, jstring romName, jstring filesPath,
+        JNIEnv* env, jobject, jstring romPath, jstring romName, jstring filesPath,
         jobject assetManager, jstring nativeLibDir) {
     clearErrors();
     try {
-        if (!romArray || !romName || !filesPath || !assetManager || !nativeLibDir)
-            return toJava(env, "ERROR: Faltan datos de la ROM o del almacenamiento.");
-        const jsize length = env->GetArrayLength(romArray);
-        if (length < 0x150) return toJava(env, "ERROR: ROM demasiado pequeña.");
-        std::vector<uint8_t> bytes(static_cast<size_t>(length));
-        env->GetByteArrayRegion(romArray, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
-        if (env->ExceptionCheck()) return toJava(env, "ERROR: No se pudo copiar la ROM a código nativo.");
-
+        if (!romPath || !romName || !filesPath || !assetManager || !nativeLibDir) return toJava(env,"ERROR: Faltan datos de la ROM o del almacenamiento.");
+        const char* romChars=env->GetStringUTFChars(romPath,nullptr);
         const char* nameChars = env->GetStringUTFChars(romName, nullptr);
         const char* pathChars = env->GetStringUTFChars(filesPath, nullptr);
         const char* libChars = env->GetStringUTFChars(nativeLibDir, nullptr);
-        if (!nameChars || !pathChars || !libChars) {
+        if (!romChars || !nameChars || !pathChars || !libChars) {
+            if(romChars) env->ReleaseStringUTFChars(romPath,romChars);
             if (nameChars) env->ReleaseStringUTFChars(romName, nameChars);
             if (pathChars) env->ReleaseStringUTFChars(filesPath, pathChars);
             if (libChars) env->ReleaseStringUTFChars(nativeLibDir, libChars);
             return toJava(env, "ERROR: No se pudieron leer los datos de ruta.");
         }
+        const fs::path romInputPath(romChars);
         const std::string name(nameChars);
         const fs::path base(pathChars);
         const fs::path nativeLibraries(libChars);
+        env->ReleaseStringUTFChars(romPath, romChars);
         env->ReleaseStringUTFChars(romName, nameChars);
         env->ReleaseStringUTFChars(filesPath, pathChars);
         env->ReleaseStringUTFChars(nativeLibDir, libChars);
@@ -182,8 +179,12 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         // was crashing the isolated process even when Zig could do the build.
         // Configure TinyCC lazily in the fallback block below.
 
-        setNativeStage(base, "Cargando y validando ROM");
-        auto rom = gbrecomp::ROM::load_from_buffer(std::move(bytes), name);
+        setNativeStage(base,"Leyendo ROM desde archivo (sin copia JNI)");
+        std::error_code fileError; const auto romSize=fs::file_size(romInputPath,fileError);
+        if(fileError || romSize<0x150 || romSize>32ULL*1024ULL*1024ULL) return toJava(env,"ERROR: La ROM no existe, es demasiado pequeña o supera 32 MiB.");
+        std::vector<uint8_t> bytes(static_cast<size_t>(romSize)); std::ifstream romStream(romInputPath,std::ios::binary);
+        if(!romStream || !romStream.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))) return toJava(env,"ERROR: No se pudo leer completamente el archivo ROM.");
+        setNativeStage(base,"Cargando y validando ROM"); auto rom=gbrecomp::ROM::load_from_buffer(std::move(bytes),name);
         if (!rom) return toJava(env, "ERROR: GB Recompiled rechazó la ROM (cabecera o tamaño no válido).");
 
         gbrecomp::AnalyzerOptions analyzerOptions;
@@ -209,8 +210,8 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         const auto program = builder.build(analysis, rom->name());
 
         const std::string prefix = safePrefix(fs::path(name).stem().string());
-        const fs::path outputDir = base / "gameport-generated" / prefix;
-        fs::create_directories(outputDir);
+        const fs::path outputDir=base/"gameport-generated"/prefix; std::error_code cleanupError; fs::remove_all(outputDir,cleanupError);
+        if(cleanupError) return toJava(env,"ERROR limpiando compilación anterior: "+cleanupError.message()); fs::create_directories(outputDir);
 
         gbrecomp::codegen::GeneratorOptions generatorOptions;
         generatorOptions.output_prefix = prefix;
@@ -246,16 +247,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
 
         // Primero compiten los toolchains Android ARM64 instalados en el directorio privado.
         // TinyCC queda como último recurso integrado si ninguno produce un ELF válido.
-        auto isValidArm64SharedObject = [](const fs::path& path) {
-            if (!fs::is_regular_file(path) || fs::file_size(path) < 4096) return false;
-            std::ifstream input(path, std::ios::binary);
-            Elf64_Ehdr header{};
-            input.read(reinterpret_cast<char*>(&header), sizeof(header));
-            return input && std::memcmp(header.e_ident, ELFMAG, SELFMAG) == 0 &&
-                header.e_ident[EI_CLASS] == ELFCLASS64 &&
-                header.e_ident[EI_DATA] == ELFDATA2LSB &&
-                header.e_type == ET_DYN && header.e_machine == EM_AARCH64;
-        };
+        auto isValidArm64SharedObject=[](const fs::path& path){std::error_code ec;if(!fs::is_regular_file(path,ec)||ec)return false;uint64_t size=fs::file_size(path,ec);if(ec||size<sizeof(Elf64_Ehdr)||size>512ULL*1024ULL*1024ULL)return false;std::ifstream in(path,std::ios::binary);Elf64_Ehdr h{};if(!in.read(reinterpret_cast<char*>(&h),sizeof(h)))return false;if(std::memcmp(h.e_ident,ELFMAG,SELFMAG)||h.e_ident[EI_CLASS]!=ELFCLASS64||h.e_ident[EI_DATA]!=ELFDATA2LSB||h.e_type!=ET_DYN||h.e_machine!=EM_AARCH64||h.e_phentsize!=sizeof(Elf64_Phdr)||!h.e_phnum||h.e_phnum>4096)return false;uint64_t end=static_cast<uint64_t>(h.e_phoff)+static_cast<uint64_t>(h.e_phnum)*sizeof(Elf64_Phdr);if(end>size)return false;in.seekg(static_cast<std::streamoff>(h.e_phoff));bool load=false,dynamic=false;for(uint16_t i=0;i<h.e_phnum;i++){Elf64_Phdr p{};if(!in.read(reinterpret_cast<char*>(&p),sizeof(p)))return false;if(p.p_offset>size||p.p_filesz>size-p.p_offset||p.p_memsz<p.p_filesz)return false;if(p.p_type==PT_LOAD)load=true;if(p.p_type==PT_DYNAMIC)dynamic=true;}return load&&dynamic;};
 
         const fs::path toolchains = base / "toolchains";
         const fs::path zig = nativeLibraries / "libzig.so";
@@ -274,8 +266,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
             fs::is_regular_file(apiLibs / "crtbegin_so.o") &&
             fs::is_regular_file(builtins)) {
             setNativeStage(base, "Compilando C con Zig/Clang ARM64 incluido");
-            const fs::path compilerDir = outputDir / "compiler-Zig-Clang";
-            fs::create_directories(compilerDir);
+            const fs::path compilerDir=outputDir/"compiler-Zig-Clang"; fs::remove_all(compilerDir); fs::create_directories(compilerDir);
             std::vector<fs::path> objects;
             bool compileOk = true;
             for (size_t i = 0; i < sourceFiles.size(); ++i) {

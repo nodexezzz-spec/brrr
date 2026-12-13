@@ -26,7 +26,7 @@ class MainActivity : Activity() {
     private lateinit var result: TextView
     private lateinit var selected: TextView
     private var selectedName = "game.gb"
-    private var romBytes: ByteArray? = null
+    private var selectedRomFile: File? = null
     private var pendingApkFile: File? = null
     private var nativeLoadError: String? = null
     private var tccService: Messenger? = null
@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private var portServiceBound = false
     private var portBuildRunning = false
     private var pendingRomFile: File? = null
+    private val nativeStatusHandler = Handler(Looper.getMainLooper())
+    private val nativeStatusPoll = object : Runnable { override fun run() { if (!portBuildRunning) return; val file=File(filesDir,"gameport-native-status.txt"); val stage=try { if(file.isFile) file.readText().trim() else "" } catch(_:Exception){""}; if(stage.isNotBlank()) result.text=stage; nativeStatusHandler.postDelayed(this,700L) } }
 
     private val tccReply = Messenger(Handler(Looper.getMainLooper()) { message ->
         when (message.what) {
@@ -71,6 +73,7 @@ class MainActivity : Activity() {
                 result.text = message.data.getString("result") ?: "Compilando el port…"
             }
             PortBuildService.MSG_RESULT -> {
+                nativeStatusHandler.removeCallbacks(nativeStatusPoll)
                 portBuildRunning = false
                 unbindPortService()
                 handlePortBuildResult(message.data.getString("result") ?: "ERROR: El compilador no devolvió resultado.")
@@ -151,6 +154,7 @@ class MainActivity : Activity() {
             portService = null
             portBuildRunning = false
             progressBar.visibility = View.GONE
+            nativeStatusHandler.removeCallbacks(nativeStatusPoll)
             val diagnostic = readNativeBuildDiagnostic()
             result.text = "El proceso nativo de compilación se ha cerrado.\n$diagnostic\nGamePort Studio sigue abierto; no se ha generado ningún APK."
             unbindPortService()
@@ -160,6 +164,7 @@ class MainActivity : Activity() {
             portService = null
             portBuildRunning = false
             progressBar.visibility = View.GONE
+            nativeStatusHandler.removeCallbacks(nativeStatusPoll)
             val diagnostic = readNativeBuildDiagnostic()
             result.text = "Android ha terminado el enlace con el proceso de compilación.\n$diagnostic\nLa app principal sigue funcionando."
             unbindPortService()
@@ -284,17 +289,12 @@ class MainActivity : Activity() {
 
     private fun runLocalPortPipeline() {
         if (portBuildRunning) return
-        val bytes = romBytes ?: run {
-            result.text = "Selecciona primero una ROM GB/GBC."
-            return
-        }
+        val romFile = selectedRomFile?.takeIf { it.isFile } ?: run { result.text="Selecciona primero una ROM GB/GBC."; return }
         try {
-            val inputDir = File(cacheDir, "port-input").apply { mkdirs() }
-            val safeName = selectedName.substringAfterLast('/').ifBlank { "game.gb" }
-            val romFile = File(inputDir, safeName)
-            romFile.writeBytes(bytes)
             pendingRomFile = romFile
             portBuildRunning = true
+            nativeStatusHandler.removeCallbacks(nativeStatusPoll)
+            nativeStatusHandler.post(nativeStatusPoll)
             progressBar.isIndeterminate = true
             progressBar.visibility = View.VISIBLE
             result.text = "Iniciando compilación aislada…"
@@ -310,6 +310,7 @@ class MainActivity : Activity() {
             }
         } catch (e: Throwable) {
             portBuildRunning = false
+            nativeStatusHandler.removeCallbacks(nativeStatusPoll)
             progressBar.visibility = View.GONE
             result.text = "ERROR preparando la ROM para compilar: ${e.message ?: e.javaClass.simpleName}"
         }
@@ -337,15 +338,11 @@ class MainActivity : Activity() {
 
         progressBar.isIndeterminate = true
         result.text = "Biblioteca ARM64 generada. Empaquetando y firmando el APK…"
-        val bytes = romBytes ?: run {
-            progressBar.visibility = View.GONE
-            result.text = "ERROR: La ROM dejó de estar disponible antes de empaquetar."
-            return
-        }
+        val romFile = selectedRomFile?.takeIf { it.isFile } ?: run { progressBar.visibility=View.GONE; result.text="ERROR: La ROM dejó de estar disponible antes de empaquetar."; return }
         Thread {
             try {
                 val outputApk = File(cacheDir, "GamePort-${selectedName.substringBeforeLast('.', selectedName)}.apk")
-                val packageId = ApkPortBuilder.build(this, linkedLibrary, bytes, outputApk)
+                val packageId = ApkPortBuilder.build(this, linkedLibrary, romFile, outputApk)
                 runOnUiThread {
                     progressBar.visibility = View.GONE
                     pendingApkFile = outputApk
@@ -440,11 +437,14 @@ class MainActivity : Activity() {
             val uri=data.data!!
             selectedName=try { contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "game.gb" } catch(_:Exception) { "game.gb" }
             try {
-                romBytes=contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                val bytes=romBytes ?: error("No se pudo leer el archivo")
-                selected.text="$selectedName • ${bytes.size} bytes • ${validateGb(bytes)}"
+                val inputDir=File(cacheDir,"port-input").apply{mkdirs()}; val safe=selectedName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"),"_").ifBlank{"game.gb"}; val ext="."+safe.substringAfterLast('.',"gb").take(8)
+                val destination=File.createTempFile("gameport-rom-",ext,inputDir)
+                contentResolver.openInputStream(uri)?.use{input->FileOutputStream(destination).use{input.copyTo(it)}}?:error("No se pudo abrir el archivo")
+                require(destination.length() in 0x150L..(32L*1024L*1024L)){"Tamaño no admitido. El límite es 32 MiB."}
+                val header=ByteArray(0x150); destination.inputStream().use{require(it.read(header)==header.size){"No se pudo leer la cabecera completa."}}
+                selected.text="$selectedName • ${destination.length()} bytes • ${validateGb(header)}"; selectedRomFile?.takeIf{it.parentFile==inputDir}?.delete(); selectedRomFile=destination
                 result.text="ROM válida. Pulsa CREAR PORT Y GENERAR APK."
-            } catch(e:Exception) { romBytes=null; selected.text=selectedName; result.text="ROM no válida: ${e.message}" }
+            } catch(e:Exception){selectedRomFile=null;selected.text=selectedName;result.text="ROM no válida: ${e.message}"}
         } else if(requestCode==REQUEST_SAVE_APK) {
             try {
                 contentResolver.openOutputStream(data.data!!,"w")!!.use { output ->
