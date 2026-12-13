@@ -23,7 +23,6 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$ROM" && -n "$OUT" ]] || { usage >&2; exit 2; }
 [[ -f "$ROM" ]] || { echo "ROM not found: $ROM" >&2; exit 1; }
-[[ "${ROM,,}" == *.gba ]] || { echo "Only .gba is supported." >&2; exit 1; }
 [[ -f "$ENGINE/tools/cli.py" ]] || { echo "Missing native/gbarecomp submodule; run git submodule update --init --recursive." >&2; exit 1; }
 [[ -z "$CONFIG" || -f "$CONFIG" ]] || { echo "Config not found: $CONFIG" >&2; exit 1; }
 [[ -z "$SYMBOLS" || -f "$SYMBOLS" ]] || { echo "Symbols file not found: $SYMBOLS" >&2; exit 1; }
