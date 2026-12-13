@@ -25,38 +25,6 @@
 namespace fs = std::filesystem;
 
 namespace {
-void installNativeCrashDiagnostics(const fs::path& base) {
-    const std::string statusPath = (base / "gameport-native-status.txt").string();
-    const size_t count = std::min(statusPath.size(), sizeof(gStatusPath) - 1);
-    std::memcpy(gStatusPath, statusPath.data(), count);
-    gStatusPath[count] = '\0';
-    struct sigaction action{};
-    action.sa_handler = fatalNativeSignal;
-    sigemptyset(&action.sa_mask);
-    action.sa_flags = SA_RESETHAND;
-    sigaction(SIGSEGV, &action, nullptr);
-    sigaction(SIGABRT, &action, nullptr);
-    sigaction(SIGBUS, &action, nullptr);
-    sigaction(SIGILL, &action, nullptr);
-    sigaction(SIGFPE, &action, nullptr);
-}
-void setNativeStage(const fs::path& base, const char* stage) {
-    size_t i = 0;
-    while (i < sizeof(gCurrentStage) - 1 && stage[i] != '\0') {
-        gCurrentStage[i] = stage[i];
-        ++i;
-    }
-    gCurrentStage[i] = '\0';
-    const int fd = open((base / "gameport-native-status.txt").c_str(),
-                        O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    if (fd >= 0) {
-        (void)write(fd, gCurrentStage, i);
-        const char newline = '\n';
-        (void)write(fd, &newline, 1);
-        (void)close(fd);
-    }
-}
-
 std::mutex gErrorMutex;
 std::string gErrors;
 volatile sig_atomic_t gFatalSignal = 0;
@@ -79,6 +47,39 @@ void fatalNativeSignal(int signalNumber) {
         }
     }
     _exit(128 + signalNumber);
+}
+
+void installNativeCrashDiagnostics(const fs::path& base) {
+    const std::string statusPath = (base / "gameport-native-status.txt").string();
+    const size_t count = std::min(statusPath.size(), sizeof(gStatusPath) - 1);
+    std::memcpy(gStatusPath, statusPath.data(), count);
+    gStatusPath[count] = '\0';
+    struct sigaction action{};
+    action.sa_handler = fatalNativeSignal;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESETHAND;
+    sigaction(SIGSEGV, &action, nullptr);
+    sigaction(SIGABRT, &action, nullptr);
+    sigaction(SIGBUS, &action, nullptr);
+    sigaction(SIGILL, &action, nullptr);
+    sigaction(SIGFPE, &action, nullptr);
+}
+
+void setNativeStage(const fs::path& base, const char* stage) {
+    size_t i = 0;
+    while (i < sizeof(gCurrentStage) - 1 && stage[i] != '\0') {
+        gCurrentStage[i] = stage[i];
+        ++i;
+    }
+    gCurrentStage[i] = '\0';
+    const int fd = open((base / "gameport-native-status.txt").c_str(),
+                        O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd >= 0) {
+        (void)write(fd, gCurrentStage, i);
+        const char newline = '\n';
+        (void)write(fd, &newline, 1);
+        (void)close(fd);
+    }
 }
 
 void tccError(void*, const char* message) {
