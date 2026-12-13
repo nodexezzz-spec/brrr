@@ -3,6 +3,23 @@ project(gameport_native LANGUAGES C CXX)
 
 include(FetchContent)
 
+# SDL2 is built for Android ARM64 as part of GamePort Studio. This ensures
+# the exact SDL shared library and headers are available locally to the port
+# pipeline; no SDL installation on the user's device is needed.
+set(SDL_SHARED ON CACHE BOOL "" FORCE)
+set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+set(SDL_TEST OFF CACHE BOOL "" FORCE)
+set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+set(SDL2_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    sdl2_source
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG release-2.30.11
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(sdl2_source)
+
 # TinyCC is the embedded C backend used after GB Recompiled emits C.
 set(LIBTCC_BUILD_TYPE STATIC CACHE STRING "" FORCE)
 set(LIBTCC_TARGET_SPECIFIC_NAME FALSE CACHE BOOL "" FORCE)
@@ -17,8 +34,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(libtcc_source)
 
-# Integrate the actual GB/GBC static recompiler core into the Android native
-# library. Pin the source revision so generated output is reproducible.
+# Pin the recompiler and its complete C/C++ runtime.
 FetchContent_Declare(
     gb_recompiled_source
     GIT_REPOSITORY https://github.com/arcanite24/gb-recompiled.git
@@ -37,9 +53,14 @@ add_subdirectory(
     "${CMAKE_CURRENT_BINARY_DIR}/gb-recompiler"
 )
 
-# TinyCC assets are staged by the Gradle stageTinyCCAssets task before
-# Android's asset merge. libtcc-cmake's own Android copy destination uses
-# CMAKE_SOURCE_DIR, which is not this app module's source directory.
+# The upstream runtime CMakeLists uses find_package(SDL2). SDL2 has already
+# been added above, so expose its target to that runtime configuration.
+set(SDL2_FOUND TRUE)
+set(SDL2_INCLUDE_DIRS "${sdl2_source_SOURCE_DIR}/include")
+add_subdirectory(
+    "${gb_recompiled_source_SOURCE_DIR}/runtime"
+    "${CMAKE_CURRENT_BINARY_DIR}/gb-runtime"
+)
 
 find_library(log-lib log)
 find_library(android-lib android)
@@ -49,6 +70,8 @@ target_compile_features(gameport-native PRIVATE cxx_std_20)
 target_link_libraries(gameport-native PRIVATE
     libtcc
     gbrecomp_core
+    gbrt
+    SDL2
     ${log-lib}
     ${android-lib}
 )
