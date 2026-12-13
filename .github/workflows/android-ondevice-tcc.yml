@@ -39,7 +39,10 @@ jobs:
           grep -Fxq 'assets/gameport_tcc/libtcc1_src/lib-arm64.c' apk-contents.txt
           grep -Fxq 'assets/gameport_gbrt/include/gbrt.h' apk-contents.txt
           grep -Fxq 'lib/arm64-v8a/libSDL2.so' apk-contents.txt
-          echo "PASS: ARM64 native library, SDL2 shared runtime, TinyCC assets and GB runtime headers are packaged."
+          NDK_READelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          unzip -p "$APK" lib/arm64-v8a/libgameport-native.so > /tmp/libgameport-native.so
+          "$NDK_READelf" -d /tmp/libgameport-native.so | grep -F 'Shared library: [libSDL2.so]'
+          echo "PASS: ARM64 app, SDL2 dependency, TinyCC assets and GB runtime headers are packaged."
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.12.0-SDL2-runtime
