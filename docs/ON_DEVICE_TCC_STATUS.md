@@ -7,10 +7,12 @@ This document describes the **on-device TinyCC experiment** on branch `on-device
 - Repository: https://github.com/nodexezzz-spec/brrr
 - Branch: `on-device-tcc-spike`
 - Diagnostic build commit: `3c6bf6f527ac65c2c5ebbbff3fae56dadb258f33`
+- Documentation commits: `1745265cf1001082b89e688679cfd4430ae85069` and `a849f750b9896068e34227adc6858417695b2f61`
 - Workflow: `.github/workflows/android-ondevice-tcc.yml`
 - Workflow run 70: https://github.com/nodexezzz-spec/brrr/actions/runs/49145873373
 - Result: GitHub Actions completed successfully (Gradle build, player template build, TinyCC asset check, artifact upload).
 - Artifact: `GamePort-Studio-0.13.0-APK-builder`, artifact ID `16689358759`. GitHub Actions artifacts expire; this run's expiry is 2027-01-12.
+- Downloaded APK SHA-256: `05751be53b1dc16aeb0186d582d2525833d9da444be538b21196ef45a10e411b`.
 
 ## Integrated components
 
@@ -44,6 +46,8 @@ This is the design implemented in code, not a guarantee that every step has succ
 - APK contains `libSDL2.so`, `libgameport-native.so`, `assets/gameport-player-template.apk`, TinyCC headers/runtime source, and GBRT headers.
 - Extracted native libraries identify as ELF64 / AArch64.
 - `libgameport-native.so` declares `libSDL2.so` as a dynamic dependency.
+- ELF symbol inspection confirmed `gb_platform_init` and `gb_context_create` are exported as global symbols.
+- The nested player-template APK also passed ZIP integrity checking and contains `libSDL2.so`, `libgameport-native.so`, and the placeholder `libmain.so`.
 
 ### Not yet verified (do not describe these as working)
 
@@ -62,6 +66,10 @@ The app registers `GamePortApplication` to save an uncaught Java/Kotlin exceptio
 ## Device and ABI
 
 The current native packaging is ARM64 (`arm64-v8a`) only. A 32-bit ARM or x86 device is not supported by this build.
+
+## Where the APK lives
+
+The APK is published as a GitHub Actions artifact attached to the workflow run above, rather than stored as a binary in Git history. This keeps the source branch reviewable and avoids adding a large generated binary to every source checkout. The artifact is temporary and follows GitHub's retention period. The exact APK downloaded and inspected in this session is also supplied separately in the chat.
 
 ## Security and licensing
 
