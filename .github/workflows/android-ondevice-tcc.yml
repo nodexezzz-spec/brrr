@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build ARM64 APK with embedded TinyCC
         run: gradle --no-daemon --stacktrace assembleDebug
-      - name: Inspect APK contents
+      - name: Verify TinyCC assets inside APK
         shell: bash
         run: |
           set -euo pipefail
@@ -34,9 +34,10 @@ jobs:
           test -s "$APK"
           unzip -Z1 "$APK" | tee apk-contents.txt
           grep -Fxq 'lib/arm64-v8a/libgameport-native.so' apk-contents.txt
-          grep -Eq '^assets/gameport_tcc/include/stdio.h$' apk-contents.txt
-          grep -Eq '^assets/gameport_tcc/libtcc1_src/lib-arm64.c$' apk-contents.txt
-          echo "Native library, Android headers and ARM64 libtcc1 sources found in APK."
+          grep -Fxq 'assets/gameport_tcc/include/stdio.h' apk-contents.txt
+          grep -Fxq 'assets/gameport_tcc/include/stdint.h' apk-contents.txt
+          grep -Fxq 'assets/gameport_tcc/libtcc1_src/lib-arm64.c' apk-contents.txt
+          echo "PASS: ARM64 native library, TinyCC Android headers and ARM64 runtime source are packaged."
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.10.1-TinyCC-assets
