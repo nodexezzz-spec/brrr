@@ -18,12 +18,68 @@
 #include <exception>
 #include <elf.h>
 #include <cstring>
+#include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 
 namespace {
+void installNativeCrashDiagnostics(const fs::path& base) {
+    const std::string statusPath = (base / "gameport-native-status.txt").string();
+    const size_t count = std::min(statusPath.size(), sizeof(gStatusPath) - 1);
+    std::memcpy(gStatusPath, statusPath.data(), count);
+    gStatusPath[count] = '\0';
+    struct sigaction action{};
+    action.sa_handler = fatalNativeSignal;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESETHAND;
+    sigaction(SIGSEGV, &action, nullptr);
+    sigaction(SIGABRT, &action, nullptr);
+    sigaction(SIGBUS, &action, nullptr);
+    sigaction(SIGILL, &action, nullptr);
+    sigaction(SIGFPE, &action, nullptr);
+}
+void setNativeStage(const fs::path& base, const char* stage) {
+    size_t i = 0;
+    while (i < sizeof(gCurrentStage) - 1 && stage[i] != '\0') {
+        gCurrentStage[i] = stage[i];
+        ++i;
+    }
+    gCurrentStage[i] = '\0';
+    const int fd = open((base / "gameport-native-status.txt").c_str(),
+                        O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd >= 0) {
+        (void)write(fd, gCurrentStage, i);
+        const char newline = '\n';
+        (void)write(fd, &newline, 1);
+        (void)close(fd);
+    }
+}
+
 std::mutex gErrorMutex;
 std::string gErrors;
+volatile sig_atomic_t gFatalSignal = 0;
+char gStatusPath[1024] = {};
+char gCurrentStage[256] = "inicio";
+
+void fatalNativeSignal(int signalNumber) {
+    gFatalSignal = signalNumber;
+    if (gStatusPath[0] != '\0') {
+        const int fd = open(gStatusPath, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd >= 0) {
+            const char prefix[] = "NATIVE_CRASH: señal fatal; etapa=";
+            (void)write(fd, prefix, sizeof(prefix) - 1);
+            size_t length = 0;
+            while (length < sizeof(gCurrentStage) && gCurrentStage[length] != '\0') ++length;
+            if (length) (void)write(fd, gCurrentStage, length);
+            const char suffix[] = "\n";
+            (void)write(fd, suffix, sizeof(suffix) - 1);
+            (void)close(fd);
+        }
+    }
+    _exit(128 + signalNumber);
+}
 
 void tccError(void*, const char* message) {
     std::lock_guard<std::mutex> lock(gErrorMutex);
@@ -85,8 +141,11 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         env->ReleaseStringUTFChars(filesPath, pathChars);
         env->ReleaseStringUTFChars(nativeLibDir, libChars);
 
+        installNativeCrashDiagnostics(base);
+        setNativeStage(base, "Inicializando AssetManager");
         AAssetManager* manager = AAssetManager_fromJava(env, assetManager);
         if (!manager) return toJava(env, "ERROR: AssetManager no disponible.");
+        setNativeStage(base, "Preparando runtime TinyCC");
         atcc_set_asset_manager(manager);
         atcc_set_libtcc1_src_path("gameport_tcc/libtcc1_src");
         atcc_set_include_path("gameport_tcc/include");
@@ -99,17 +158,20 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         if (atcc_build_libtcc1() != 0)
             return toJava(env, "ERROR preparando TinyCC: " + errors());
 
+        setNativeStage(base, "Cargando y validando ROM");
         auto rom = gbrecomp::ROM::load_from_buffer(std::move(bytes), name);
         if (!rom) return toJava(env, "ERROR: GB Recompiled rechazó la ROM (cabecera o tamaño no válido).");
 
         gbrecomp::AnalyzerOptions analyzerOptions;
         analyzerOptions.analyze_all_banks = true;
         analyzerOptions.aggressive_scan = true;
+        setNativeStage(base, "Analizando bancos y funciones de la ROM");
         const auto analysis = gbrecomp::analyze(*rom, analyzerOptions);
 
         gbrecomp::ir::BuilderOptions builderOptions;
         builderOptions.emit_comments = false;
         gbrecomp::ir::IRBuilder builder(builderOptions);
+        setNativeStage(base, "Construyendo representación intermedia IR");
         const auto program = builder.build(analysis, rom->name());
 
         const std::string prefix = safePrefix(fs::path(name).stem().string());
@@ -124,6 +186,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         generatorOptions.emit_cmake = false;
         generatorOptions.parallel_codegen_jobs = 1;
 
+        setNativeStage(base, "Generando archivos C");
         const auto generated = gbrecomp::codegen::generate_output(
             program, rom->data(), rom->size(), generatorOptions);
         if (!gbrecomp::codegen::write_output(generated, outputDir.string()))
@@ -133,6 +196,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         if (!fs::exists(runtimeInclude / "gbrt.h"))
             return toJava(env, "ERROR: Falta el runtime header gbrt.h empaquetado en la app.");
 
+        setNativeStage(base, "Inicializando TinyCC para el juego");
         TCCState* state = atcc_new();
         if (!state) return toJava(env, "ERROR: TinyCC no pudo crear el compilador del juego. " + errors());
         std::string failure;
@@ -157,6 +221,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         for (const auto& extra : generated.extra_files)
             if (extra.is_source) sourceFiles.push_back(extra.filename);
 
+        setNativeStage(base, "Compilando fuentes C del juego");
         size_t compiledFiles = 0;
         for (const auto& file : sourceFiles) {
             if (!failure.empty()) break;
@@ -172,12 +237,14 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
             ++compiledFiles;
         }
 
+        setNativeStage(base, "Enlazando libmain.so con runtime SDL2/GBRT");
         const fs::path objectPath = outputDir / "libmain.so";
         if (failure.empty() && tcc_output_file(state, objectPath.c_str()) < 0)
             failure = "TinyCC no pudo enlazar libmain.so con el runtime Android. " + errors();
         tcc_delete(state);
 
         if (!failure.empty()) return toJava(env, "ERROR compilando el C del juego: " + failure);
+        setNativeStage(base, "Validando biblioteca ELF ARM64");
         if (!fs::is_regular_file(objectPath) || fs::file_size(objectPath) < 4096)
             return toJava(env, "ERROR: TinyCC no generó una biblioteca compartida válida.");
         std::ifstream elfFile(objectPath, std::ios::binary);
@@ -187,6 +254,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
             elfHeader.e_ident[EI_CLASS] != ELFCLASS64 || elfHeader.e_machine != EM_AARCH64 || elfHeader.e_type != ET_DYN)
             return toJava(env, "ERROR: TinyCC produjo un archivo que no es una biblioteca ELF ARM64 compartida.");
 
+        setNativeStage(base, "Compilación nativa completada");
         return toJava(env,
             "RECOMPILACIÓN Y COMPILACIÓN C COMPLETADAS\n"
             "ROM: " + rom->name() + "\n"
