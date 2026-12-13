@@ -24,7 +24,7 @@ def main() -> None:
     title = data[0xA0:0xAC].decode("ascii", errors="replace").strip()
     code = data[0xAC:0xB0].decode("ascii", errors="replace").strip()
     code = re.sub(r"[^A-Za-z0-9_]", "", code) or "RKND"
-    title = re.sub(r"[^\x20-\x7e]", "", title) or "@rkanoid Modern"
+    title = re.sub(r"[^\x20-\x7e]", "", title).replace('"', "'") or "@rkanoid Modern"
     digest = hashlib.sha1(data).hexdigest()
     size = len(data)
 
@@ -42,7 +42,7 @@ def main() -> None:
     shared = f'''[game]
 name = "@rkanoid Modern"
 short_name = "rkanoid"
-default_region = "unknown"
+default_region = "usa"
 
 [program]
 name = "{title}"
