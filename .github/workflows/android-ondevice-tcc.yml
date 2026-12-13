@@ -34,16 +34,12 @@ jobs:
           test -s "$APK"
           unzip -Z1 "$APK" | tee apk-contents.txt
           grep -Fxq 'lib/arm64-v8a/libgameport-native.so' apk-contents.txt
-          echo "Native JNI library found."
-          if grep -Eq 'gameport_tcc|libtcc1' apk-contents.txt; then
-            echo "TinyCC runtime files found:"
-            grep -E 'gameport_tcc|libtcc1' apk-contents.txt
-          else
-            echo "::warning::No TinyCC runtime assets are present in the APK."
-          fi
+          grep -Eq '^assets/gameport_tcc/include/stdio.h$' apk-contents.txt
+          grep -Eq '^assets/gameport_tcc/libtcc1_src/lib-arm64.c$' apk-contents.txt
+          echo "Native library, Android headers and ARM64 libtcc1 sources found in APK."
       - uses: actions/upload-artifact@v4
         with:
-          name: GamePort-Studio-0.10.0-TinyCC-diagnostic
+          name: GamePort-Studio-0.10.1-TinyCC-assets
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             apk-contents.txt
