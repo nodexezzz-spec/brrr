@@ -17,6 +17,8 @@ import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.util.zip.GZIPOutputStream
 import android.util.Base64
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : Activity() {
     private lateinit var result: TextView
@@ -45,24 +47,51 @@ class MainActivity : Activity() {
         page.addView(Button(this).apply { text="SELECCIONAR ROM"; setOnClickListener { openRomPicker() } },matchWrap())
         selected=label("Ningún archivo seleccionado",14f,Color.LTGRAY,false); page.addView(selected)
         page.addView(space(14))
-        page.addView(label("2. Acceso temporal a GitHub",17f,Color.WHITE,true))
-        page.addView(label("Esta versión intermedia sigue necesitando un token para el repositorio privado. No se guarda. Revoca cualquier token que hayas compartido en chats y crea uno nuevo.",13f,Color.LTGRAY,false))
-        tokenInput=EditText(this).apply { hint="Token de GitHub (no se guarda)"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true) }
-        page.addView(tokenInput,matchWrap())
-        page.addView(space(12))
-        page.addView(Button(this).apply { text="CREAR PORT Y DESCARGAR APK"; setOnClickListener { submitPortBuild() } },matchWrap())
+        page.addView(label("2. Recompilar en el dispositivo",17f,Color.WHITE,true))
+        page.addView(Button(this).apply {
+            text = "RECOMPILAR ROM + COMPILAR C CON TINYCC"
+            setOnClickListener { runLocalPortPipeline() }
+        },matchWrap())
+        page.addView(label("Procesa la ROM localmente, genera C con GB Recompiled y lo compila a un objeto ARM64 con TinyCC. No sube la ROM.",12f,Color.rgb(184,160,220),false))
         page.addView(space(12))
         result=label("Selecciona una ROM. La app seguirá la compilación y te pedirá dónde guardar el APK cuando termine.",14f,Color.WHITE,false).apply { setPadding(16,16,16,16); setBackgroundColor(Color.rgb(27,21,39)) }
         page.addView(result,matchWrap())
         page.addView(space(18))
         page.addView(label("Limitación actual",17f,Color.WHITE,true))
-        page.addView(label("La compilación todavía se ejecuta en GitHub Actions. Esta versión automatiza el seguimiento y la descarga, pero aún no compila localmente ni funciona sin GitHub/token. El recompilador GB/GBC es experimental.",14f,Color.LTGRAY,false))
+        page.addView(label("Estado: pipeline local de análisis y compilación C conectado. Todavía falta enlazar el runtime gráfico/audio y empaquetar el APK autónomo de cada juego. El recompilador es experimental.",14f,Color.LTGRAY,false))
         page.addView(space(14))
         page.addView(Button(this).apply { text="VER COMPILACIONES"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/nodexezzz-spec/brrr/actions"))) } },matchWrap())
         setContentView(scroll)
     }
 
     private external fun runTccSmokeTest(assetManager: AssetManager, filesPath: String): String
+
+    private external fun runGbRecompilerAndCompile(rom: ByteArray, romName: String, filesPath: String, assetManager: AssetManager): String
+
+    private fun copyAssetTree(assetPath: String, destination: File) {
+        val children = assets.list(assetPath) ?: emptyArray()
+        if (children.isNotEmpty()) {
+            if (!destination.exists()) destination.mkdirs()
+            children.forEach { child -> copyAssetTree("$assetPath/$child", File(destination, child)) }
+        } else {
+            destination.parentFile?.mkdirs()
+            assets.open(assetPath).use { input -> FileOutputStream(destination).use { output -> input.copyTo(output) } }
+        }
+    }
+
+    private fun runLocalPortPipeline() {
+        val bytes = romBytes ?: run { result.text = "Selecciona primero una ROM GB/GBC."; return }
+        result.text = "Copiando runtime y preparando recompilador GB + TinyCC…"
+        Thread {
+            val message = try {
+                copyAssetTree("gameport_gbrt/include", File(filesDir, "gameport-gbrt/include"))
+                runGbRecompilerAndCompile(bytes, selectedName, filesDir.absolutePath, assets)
+            } catch (e: Throwable) {
+                "ERROR: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread { result.text = message }
+        }.start()
+    }
 
     private fun runNativeCompilerSmokeTest() {
         result.text = "Preparando TinyCC ARM64 y ejecutando la prueba local…"
@@ -91,7 +120,7 @@ class MainActivity : Activity() {
                 romBytes=contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 val bytes=romBytes ?: error("No se pudo leer el archivo")
                 selected.text="$selectedName • ${bytes.size} bytes • ${validateGb(bytes)}"
-                result.text="ROM válida. Pulsa CREAR PORT Y DESCARGAR APK."
+                result.text="ROM válida. Pulsa RECOMPILAR ROM + COMPILAR C CON TINYCC."
             } catch(e:Exception) { romBytes=null; selected.text=selectedName; result.text="ROM no válida: ${e.message}" }
         } else if(requestCode==REQUEST_SAVE_APK) {
             try {
