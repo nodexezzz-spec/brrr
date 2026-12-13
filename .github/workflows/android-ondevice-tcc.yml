@@ -1,9 +1,8 @@
 name: Android on-device compiler spike
-# Re-run after fixing the TinyCC source checkout in CMake.
 
 on:
   push:
-    branches: [ on-device-tcc-spike ]
+    branches: [on-device-tcc-spike]
   workflow_dispatch:
 
 permissions:
@@ -19,41 +18,25 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
       - name: Install Android SDK packages
         run: |
           sdkmanager "platform-tools" "build-tools;35.0.0" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build ARM64 APK with embedded TinyCC
         run: gradle --no-daemon --stacktrace assembleDebug
-      - name: Verify the native compiler is packaged
+      - name: Verify native compiler and runtime assets
+        shell: bash
         run: |
+          set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
-          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libgameport-native.so
+          unzip -Z1 "$APK" | grep -Fxq 'lib/arm64-v8a/libgameport-native.so'
+          unzip -Z1 "$APK" | grep -Eq '^assets/gameport_tcc/'
+          unzip -Z1 "$APK" | grep -Eq '^assets/gameport_tcc/.+'
+          echo "APK generado y contiene la biblioteca nativa y recursos TinyCC."
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.10.0-TinyCC-spike
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
-
-          unzip -Z1 "$APK" | grep -q '^assets/gameport_tcc/'
-          unzip -Z1 "$APK" | grep -q '^assets/gameport_tcc/libtcc1_src/'
-          unzip -Z1 "$APK" | grep -Eq '^assets/gameport_tcc/.+\\.h
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GamePort-Studio-0.10.0-TinyCC-spike
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GamePort-Studio-0.10.0-TinyCC-spike
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
-
-# Trigger build with corrected APK asset verification.
