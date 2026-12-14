@@ -282,9 +282,9 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         const fs::path cckit = base / "gameport-cckit";
         const fs::path clangInclude = cckit / "clang/include";
         const fs::path sysroot = cckit / "sysroot";
-        const fs::path apiLibs = sysroot / "usr/lib/aarch64-linux-android/26";
+        const fs::path apiLibs = sysroot / "usr/lib/aarch64-linux-android/30";
         const fs::path builtins = cckit / "clang/lib/libclang_rt.builtins-aarch64-android.a";
-        const std::string target = "aarch64-linux-android26";
+        const std::string target = "aarch64-linux-android30";
         fs::path objectPath;
         std::string winningCompiler;
         size_t compiledFiles = 0;
@@ -303,7 +303,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
                 if (!fs::is_regular_file(sourcePath)) { compileOk = false; break; }
                 const fs::path object = compilerDir / ("unit-" + std::to_string(i) + ".o");
                 std::vector<std::string> command = {
-                    zig.string(), "clang", "-target", target, "-O1", "-fPIC", "-nostdinc",
+                    zig.string(), "clang", "-target", target, "-O1", "-fPIC", "-fno-strict-aliasing", "-fsigned-char", "-Wno-return-type", "-Wno-unused-label", "-fvisibility=hidden", "-nostdinc",
                     "-isystem", clangInclude.string(),
                     "-isystem", (sysroot / "usr/include").string(),
                     "-isystem", (sysroot / "usr/include/aarch64-linux-android").string(),
