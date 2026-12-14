@@ -58,7 +58,7 @@ jobs:
           grep -Fxq 'assets/gameport_tcc/libtcc1_src/lib-arm64.c' apk-contents.txt
           grep -Fxq 'assets/gameport_gbrt/include/gbrt.h' apk-contents.txt
           grep -Fxq 'lib/arm64-v8a/libSDL2.so' apk-contents.txt
-          NDK_READelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          NDK_READelf="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           unzip -p "$APK" lib/arm64-v8a/libgameport-native.so > /tmp/libgameport-native.so
           unzip -p "$APK" lib/arm64-v8a/libgameport-tcc-smoke.so > /tmp/libgameport-tcc-smoke.so
           "$NDK_READelf" -h /tmp/libgameport-tcc-smoke.so | grep -F "AArch64"
