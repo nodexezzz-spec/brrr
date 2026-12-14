@@ -303,7 +303,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
                 if (!fs::is_regular_file(sourcePath)) { compileOk = false; break; }
                 const fs::path object = compilerDir / ("unit-" + std::to_string(i) + ".o");
                 std::vector<std::string> command = {
-                    zig.string(), "clang", "-target", target, "-O2", "-fPIC", "-nostdinc",
+                    zig.string(), "clang", "-target", target, "-O1", "-fPIC", "-nostdinc",
                     "-isystem", clangInclude.string(),
                     "-isystem", (sysroot / "usr/include").string(),
                     "-isystem", (sysroot / "usr/include/aarch64-linux-android").string(),
@@ -324,7 +324,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
             if (compileOk && objects.size() == sourceFiles.size()) {
                 setNativeStage(base, "Enlazando libmain.so con Zig LLD y sysroot Android");
                 std::vector<std::string> link = {
-                    zig.string(), "ld.lld", "-EL", "--fix-cortex-a53-843419",
+                    zig.string(), "ld.lld", "--threads=1", "-EL", "--fix-cortex-a53-843419",
                     "-z", "now", "-z", "relro", "--hash-style=gnu", "--eh-frame-hdr",
                     "-m", "aarch64linux", "-shared", "-z", "max-page-size=16384",
                     "-Bsymbolic", "-soname", "libmain.so", "-o",
