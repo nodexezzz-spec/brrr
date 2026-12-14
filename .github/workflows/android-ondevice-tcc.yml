@@ -42,7 +42,13 @@ jobs:
           grep -Fxq 'assets/gameport_cckit/sysroot/usr/lib/aarch64-linux-android/30/crtend_so.o' apk-contents.txt
           grep -Fxq 'assets/gameport_cckit/clang/lib/libclang_rt.builtins-aarch64-android.a' apk-contents.txt
           unzip -p "$APK" lib/arm64-v8a/libzig.so > /tmp/libzig.so
-          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h /tmp/libzig.so | grep -F 'AArch64'
+          echo '--- libzig.so file type ---'
+          file /tmp/libzig.so
+          echo '--- libzig.so ELF header ---'
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h /tmp/libzig.so | tee /tmp/libzig-elf-header.txt
+          grep -E 'Machine:.*AArch64' /tmp/libzig-elf-header.txt
+          echo '--- libzig.so dynamic dependencies (if any) ---'
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d /tmp/libzig.so || true
           echo 'PASS: Android-hosted Zig ARM64 executable, Clang headers, NDK API30 sysroot and LLD runtime are packaged.'
       - name: Verify TinyCC assets inside APK
         shell: bash
