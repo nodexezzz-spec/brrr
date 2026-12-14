@@ -110,29 +110,57 @@ std::string safePrefix(const std::string& name) {
     if (std::isdigit(static_cast<unsigned char>(out.front()))) out.insert(out.begin(), '_');
     return out;
 }
-bool runTool(const std::vector<std::string>& args, int timeoutSeconds) {
-    if (args.empty()) return false;
+bool runTool(const std::vector<std::string>& args, int timeoutSeconds,
+             const fs::path& logPath, std::string* outputLog) {
+    if (args.empty()) {
+        if (outputLog) *outputLog = "No se proporcionó ningún ejecutable.";
+        return false;
+    }
     std::vector<char*> argv;
     argv.reserve(args.size() + 1);
     for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
     argv.push_back(nullptr);
     const pid_t pid = fork();
-    if (pid < 0) return false;
+    if (pid < 0) {
+        if (outputLog) *outputLog = "fork() falló al iniciar el compilador.";
+        return false;
+    }
     if (pid == 0) {
+        const int logFd = open(logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (logFd >= 0) {
+            (void)dup2(logFd, STDOUT_FILENO);
+            (void)dup2(logFd, STDERR_FILENO);
+            close(logFd);
+        }
         execv(args.front().c_str(), argv.data());
         _exit(127);
     }
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSeconds);
     int status = 0;
+    bool finished = false;
     while (std::chrono::steady_clock::now() < deadline) {
         const pid_t result = waitpid(pid, &status, WNOHANG);
-        if (result == pid) return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-        if (result < 0) return false;
+        if (result == pid) { finished = true; break; }
+        if (result < 0) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(80));
     }
-    kill(pid, SIGTERM);
-    waitpid(pid, &status, 0);
-    return false;
+    if (!finished) {
+        kill(pid, SIGTERM);
+        waitpid(pid, &status, 0);
+    }
+    if (outputLog) {
+        std::ifstream log(logPath, std::ios::binary);
+        if (log) {
+            outputLog->assign(std::istreambuf_iterator<char>(log), std::istreambuf_iterator<char>());
+            if (outputLog->size() > 12000) {
+                outputLog->erase(0, outputLog->size() - 12000);
+                outputLog->insert(0, "[...salida anterior truncada...]\n");
+            }
+        } else {
+            *outputLog = "No se pudo abrir el archivo de diagnóstico del compilador.";
+        }
+    }
+    return finished && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 bool writeText(const fs::path& path, const std::string& value) {
@@ -260,6 +288,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
         fs::path objectPath;
         std::string winningCompiler;
         size_t compiledFiles = 0;
+        std::string externalCompilerFailure;
 
         if (fs::is_regular_file(zig) && access(zig.c_str(), X_OK) == 0 &&
             fs::is_regular_file(clangInclude / "stddef.h") &&
@@ -281,7 +310,14 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
                     "-I", runtimeInclude.string(), "-I", outputDir.string(),
                     "-Dmain=SDL_main", "-c", sourcePath.string(), "-o", object.string()
                 };
-                if (!runTool(command, 180)) { compileOk = false; break; }
+                std::string compilerLog;
+                const fs::path compilerLogPath = compilerDir / ("clang-" + std::to_string(i) + ".log");
+                if (!runTool(command, 180, compilerLogPath, &compilerLog)) {
+                    compileOk = false;
+                    externalCompilerFailure = "Zig/Clang falló al compilar " + sourcePath.filename().string() +
+                        ". Registro: " + (compilerLog.empty() ? "(sin salida; posible fallo al ejecutar libzig.so)" : compilerLog);
+                    break;
+                }
                 objects.push_back(object);
                 ++compiledFiles;
             }
@@ -302,16 +338,28 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
                     "-lclang_rt.builtins-aarch64-android", "-ldl", "-lc", "-lm",
                     (apiLibs / "crtend_so.o").string()
                 });
-                if (runTool(link, 180) && isValidArm64SharedObject(compilerDir / "libmain.so")) {
+                std::string linkerLog;
+                const fs::path linkerLogPath = compilerDir / "linker.log";
+                if (runTool(link, 180, linkerLogPath, &linkerLog) &&
+                    isValidArm64SharedObject(compilerDir / "libmain.so")) {
                     objectPath = compilerDir / "libmain.so";
                     winningCompiler = "Zig/Clang + LLD";
+                } else {
+                    externalCompilerFailure = "Zig/Clang compiló " + std::to_string(objects.size()) +
+                        " unidades, pero LLD no generó un ELF ARM64 válido. Registro: " +
+                        (linkerLog.empty() ? "(sin salida)" : linkerLog);
                 }
             }
             if (objectPath.empty()) {
-                __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "Bundled Zig/Clang failed; using TinyCC fallback");
+                __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "Bundled Zig/Clang failed; using TinyCC fallback: %s", externalCompilerFailure.c_str());
             }
         } else {
-            __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "Bundled Zig/Clang or Android cckit is unavailable");
+            externalCompilerFailure = "Zig/Clang no está listo. Comprueba: " + zig.string() +
+                " ejecutable=" + (access(zig.c_str(), X_OK) == 0 ? "sí" : "no") +
+                "; include=" + (fs::exists(clangInclude / "stddef.h") ? "sí" : "no") +
+                "; crtbegin=" + (fs::exists(apiLibs / "crtbegin_so.o") ? "sí" : "no") +
+                "; builtins=" + (fs::exists(builtins) ? "sí" : "no");
+            __android_log_print(ANDROID_LOG_WARN, "GamePortRace", "%s", externalCompilerFailure.c_str());
         }
 
         if (objectPath.empty()) {
@@ -366,7 +414,8 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
             if (failure.empty() && tcc_output_file(state, objectPath.c_str()) < 0)
                 failure = "TinyCC no pudo enlazar libmain.so con el runtime Android. " + errors();
             tcc_delete(state);
-            if (!failure.empty()) return toJava(env, "ERROR compilando el C del juego: " + failure);
+            if (!failure.empty()) return toJava(env, "ERROR compilando el C del juego: " + failure +
+                (externalCompilerFailure.empty() ? "" : "\\n\\nFALLO DEL COMPILADOR PRINCIPAL:\\n" + externalCompilerFailure));
             winningCompiler = "TinyCC";
         }
 
