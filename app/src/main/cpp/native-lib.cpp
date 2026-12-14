@@ -18,6 +18,8 @@
 #include <exception>
 #include <elf.h>
 #include <cstring>
+#include <cerrno>
+#include <cstdio>
 #include <csignal>
 #include <fcntl.h>
 #include <unistd.h>
@@ -133,6 +135,9 @@ bool runTool(const std::vector<std::string>& args, int timeoutSeconds,
             close(logFd);
         }
         execv(args.front().c_str(), argv.data());
+        const int execError = errno;
+        dprintf(STDERR_FILENO, "execv('%s') failed: errno=%d (%s)\\n",
+                args.front().c_str(), execError, std::strerror(execError));
         _exit(127);
     }
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSeconds);
@@ -150,14 +155,14 @@ bool runTool(const std::vector<std::string>& args, int timeoutSeconds,
     }
     if (outputLog) {
         std::ifstream log(logPath, std::ios::binary);
-        if (log) {
-            outputLog->assign(std::istreambuf_iterator<char>(log), std::istreambuf_iterator<char>());
-            if (outputLog->size() > 12000) {
-                outputLog->erase(0, outputLog->size() - 12000);
-                outputLog->insert(0, "[...salida anterior truncada...]\n");
-            }
-        } else {
-            *outputLog = "No se pudo abrir el archivo de diagnóstico del compilador.";
+        if (log) outputLog->assign(std::istreambuf_iterator<char>(log), std::istreambuf_iterator<char>());
+        else *outputLog = "No se pudo abrir el archivo de diagnóstico del compilador.";
+        if (!finished) outputLog->append("\\nERROR: tiempo de espera agotado; el proceso fue terminado.");
+        else if (WIFSIGNALED(status)) outputLog->append("\\nERROR: el proceso terminó por señal ").append(std::to_string(WTERMSIG(status))).append(".");
+        else if (WIFEXITED(status)) outputLog->append("\\nCódigo de salida: ").append(std::to_string(WEXITSTATUS(status))).append(".");
+        if (outputLog->size() > 12000) {
+            outputLog->erase(0, outputLog->size() - 12000);
+            outputLog->insert(0, "[...salida anterior truncada...]\\n");
         }
     }
     return finished && WIFEXITED(status) && WEXITSTATUS(status) == 0;
