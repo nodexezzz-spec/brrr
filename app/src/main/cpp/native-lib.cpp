@@ -136,7 +136,7 @@ bool runTool(const std::vector<std::string>& args, int timeoutSeconds,
         }
         execv(args.front().c_str(), argv.data());
         const int execError = errno;
-        dprintf(STDERR_FILENO, "execv('%s') failed: errno=%d (%s)\\n",
+        dprintf(STDERR_FILENO, "execv('%s') failed: errno=%d (%s)\n",
                 args.front().c_str(), execError, std::strerror(execError));
         _exit(127);
     }
@@ -157,12 +157,12 @@ bool runTool(const std::vector<std::string>& args, int timeoutSeconds,
         std::ifstream log(logPath, std::ios::binary);
         if (log) outputLog->assign(std::istreambuf_iterator<char>(log), std::istreambuf_iterator<char>());
         else *outputLog = "No se pudo abrir el archivo de diagnóstico del compilador.";
-        if (!finished) outputLog->append("\\nERROR: tiempo de espera agotado; el proceso fue terminado.");
-        else if (WIFSIGNALED(status)) outputLog->append("\\nERROR: el proceso terminó por señal ").append(std::to_string(WTERMSIG(status))).append(".");
-        else if (WIFEXITED(status)) outputLog->append("\\nCódigo de salida: ").append(std::to_string(WEXITSTATUS(status))).append(".");
+        if (!finished) outputLog->append("\nERROR: tiempo de espera agotado; el proceso fue terminado.");
+        else if (WIFSIGNALED(status)) outputLog->append("\nERROR: el proceso terminó por señal ").append(std::to_string(WTERMSIG(status))).append(".");
+        else if (WIFEXITED(status)) outputLog->append("\nCódigo de salida: ").append(std::to_string(WEXITSTATUS(status))).append(".");
         if (outputLog->size() > 12000) {
             outputLog->erase(0, outputLog->size() - 12000);
-            outputLog->insert(0, "[...salida anterior truncada...]\\n");
+            outputLog->insert(0, "[...salida anterior truncada...]\n");
         }
     }
     return finished && WIFEXITED(status) && WEXITSTATUS(status) == 0;
@@ -420,7 +420,7 @@ Java_com_nodex_gameportstudio_PortBuildService_runGbRecompilerAndCompile(
                 failure = "TinyCC no pudo enlazar libmain.so con el runtime Android. " + errors();
             tcc_delete(state);
             if (!failure.empty()) return toJava(env, "ERROR compilando el C del juego: " + failure +
-                (externalCompilerFailure.empty() ? "" : "\\n\\nFALLO DEL COMPILADOR PRINCIPAL:\\n" + externalCompilerFailure));
+                (externalCompilerFailure.empty() ? "" : "\n\nFALLO DEL COMPILADOR PRINCIPAL:\n" + externalCompilerFailure));
             winningCompiler = "TinyCC";
         }
 
