@@ -50,7 +50,7 @@ class PortBuildService : Service() {
             send(MSG_PROGRESS, "Preparando runtime y bibliotecas ARM64…")
             copyAssetTree("gameport_gbrt/include", File(filesDir, "gameport-gbrt/include"))
             copyAssetTree("gameport_cckit", File(filesDir, "gameport-cckit"))
-            val linkLibraries = prepareLinkLibraries()
+            val nativeLibraries = verifyNativeLibraries()
 
             send(MSG_PROGRESS, "Analizando la ROM y generando código C…")
             System.loadLibrary("gameport-native")
@@ -59,7 +59,7 @@ class PortBuildService : Service() {
                 romName,
                 filesDir.absolutePath,
                 assets,
-                linkLibraries.absolutePath
+                nativeLibraries.absolutePath
             )
             send(MSG_RESULT, result)
         } catch (error: Throwable) {
@@ -88,21 +88,20 @@ class PortBuildService : Service() {
         }
     }
 
-    private fun prepareLinkLibraries(): File {
-        val directory = File(filesDir, "gameport-link-libs").apply { mkdirs() }
-        ZipFile(applicationInfo.sourceDir).use { apk ->
-            listOf("libgameport-native.so", "libSDL2.so", "libzig.so").forEach { library ->
-                val destination = File(directory, library)
-                val entry = apk.getEntry("lib/arm64-v8a/$library")
-                    ?: error("El APK de GamePort Studio no contiene lib/arm64-v8a/$library.")
-                apk.getInputStream(entry).use { input ->
-                    FileOutputStream(destination).use { output -> input.copyTo(output) }
-                }
-                if (library == "libzig.so") destination.setExecutable(true, true)
-                require(destination.isFile && destination.length() > 4096) {
-                    "No se pudo extraer la biblioteca ARM64 $library."
-                }
+    private fun verifyNativeLibraries(): File {
+        // Android extrae las bibliotecas JNI en nativeLibraryDir con permisos
+        // ejecutables. Android 10+ puede bloquear execve() desde filesDir (EACCES),
+        // así que Zig debe ejecutarse directamente desde esta ruta del sistema.
+        val directory = File(applicationInfo.nativeLibraryDir)
+        listOf("libgameport-native.so", "libSDL2.so", "libzig.so").forEach { library ->
+            val file = File(directory, library)
+            require(file.isFile && file.length() > 4096) {
+                "Falta la biblioteca ARM64 $library en ${directory.absolutePath}."
             }
+        }
+        val zig = File(directory, "libzig.so")
+        require(zig.canExecute()) {
+            "Android no ha instalado libzig.so con permiso de ejecución en ${zig.absolutePath}."
         }
         return directory
     }
