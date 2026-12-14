@@ -168,7 +168,7 @@ def stageZigOnDevice = tasks.register('stageZigOnDevice') {
         def apiLibs = new File(sysroot, 'usr/lib/aarch64-linux-android/30')
         ['crtbegin_so.o','crtend_so.o','libc.so','libm.so','libdl.so'].each { n ->
             def src = new File(apiLibs, n); if (!src.isFile()) throw new GradleException("Missing NDK ARM64 API30 file: ${src}")
-            copy { from src; into new File(assets, 'gameport_cckit/sysroot/usr/lib/aarch64-linux-android/26') }
+            copy { from src; into new File(assets, 'gameport_cckit/sysroot/usr/lib/aarch64-linux-android/30') }
         }
         def zigClangInclude = new File(extracted, 'lib/include')
         if (!new File(zigClangInclude, 'stddef.h').isFile()) throw new GradleException('Zig 0.17.0 Clang builtin headers not found')
